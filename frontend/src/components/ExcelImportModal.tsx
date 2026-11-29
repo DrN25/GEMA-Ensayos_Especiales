@@ -1,26 +1,14 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { X, FileSpreadsheet, Upload, AlertTriangle, Check, ArrowRight, Filter, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react';
-import { COLUMNS_CONFIG, type ColumnDef, clampValue } from '../utils/columnsConfig';
+import { COLUMNS_CONFIG, type ColumnDef } from '../utils/columnsConfig';
+import { assayImportRows, assayImportSheet, importBorehole, type AssayImportSheet } from '../utils/assayExcelImport';
 
 interface ExcelImportModalProps {
     isOpen: boolean;
     onClose: () => void;
     onImport: (importedData: Record<string, any>[]) => void;
-    apiBase?: string;
-    onDirectSaveComplete?: () => void;
 }
-
-// Sinonimos para detectar automaticamente la fila de cabecera en el Excel
-const EXPECTED_FIELDS = [
-    { dbName: 'idd', synonyms: ['idd', 'id', 'idd_val', 'key', 'index'] },
-    { dbName: 'sondaje', synonyms: ['sondaje', 'sondaje diamantino', 'drillhole', 'hole', 'sondaje_diamantino', 'borehole'] },
-    { dbName: 'codigo_muestra', synonyms: ['codigo de muestra', 'muestra', 'sample', 'codigo_muestra', 'sample_code'] },
-    { dbName: 'desde', synonyms: ['desde', 'desde (m)', 'from', 'desde_m', 'depth_from'] },
-    { dbName: 'hasta', synonyms: ['hasta', 'hasta (m)', 'to', 'hasta_m', 'depth_to'] },
-    { dbName: 'laboratorio', synonyms: ['laboratorio', 'lab', 'laboratory'] },
-    { dbName: 'proyecto', synonyms: ['proyecto', 'project'] }
-];
 
 const MODULE_GROUPS: Record<string, string> = {
     common: "Datos Comunes de Campo",
@@ -32,20 +20,21 @@ const MODULE_GROUPS: Record<string, string> = {
     propiedades: "Propiedades Físicas"
 };
 
-const CRITICAL_IMPORT_FIELDS = ['sondaje', 'desde', 'hasta', 'proyecto'];
-
-export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, onDirectSaveComplete }: ExcelImportModalProps) {
+export default function ExcelImportModal({ isOpen, onClose, onImport }: ExcelImportModalProps) {
     const [file, setFile] = useState<File | null>(null);
     const [sheets, setSheets] = useState<string[]>([]);
     const [selectedSheet, setSelectedSheet] = useState<string>('');
     const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
 
-    const [rawGrid, setRawGrid] = useState<any[][] | null>(null);
-    const [headerRowIdx, setHeaderRowIdx] = useState<number>(0);
-    const [excelHeaders, setExcelHeaders] = useState<string[]>([]);
+    const [source, setSource] = useState<AssayImportSheet | null>(null);
     const [mappings, setMappings] = useState<Record<string, number>>({});
+    const [sheetError, setSheetError] = useState('');
 
-    const [importedState, setImportedState] = useState<Record<string, any>[]>([]);
+    const parsed = useMemo(() => source ? assayImportRows(source, mappings) : null, [source, mappings]);
+    const importedState = parsed?.rows;
+    const excelHeaders = source?.labels ?? [];
+    const mappedColumns = new Map(Object.entries(mappings).map(([field, index]) => [index, field]));
+    const unassignedHeaders = excelHeaders.filter((label, index) => !mappedColumns.has(index) && !label.endsWith(': [Vacío]'));
     const [importMode, setImportMode] = useState<'single' | 'all'>('single');
     const [selectedSondajes, setSelectedSondajes] = useState<string[]>([]);
 
@@ -73,11 +62,9 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
         setSheets([]);
         setSelectedSheet('');
         setWorkbook(null);
-        setRawGrid(null);
-        setHeaderRowIdx(0);
-        setExcelHeaders([]);
+        setSource(null);
         setMappings({});
-        setImportedState([]);
+        setSheetError('');
         setImportMode('single');
         setSelectedSondajes([]);
         setShowConfirmMasivo(false);
@@ -97,11 +84,13 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const selectedFile = e.target.files?.[0];
+        e.target.value = '';
         if (!selectedFile) return;
         loadWorkbook(selectedFile);
     };
 
     const loadWorkbook = (selectedFile: File) => {
+        resetState();
         setFile(selectedFile);
         setIsParsingFile(true);
         const reader = new FileReader();
@@ -112,176 +101,63 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                     const wb = XLSX.read(data, { type: 'array' });
                     setWorkbook(wb);
                     setSheets(wb.SheetNames);
-                    setSelectedSheet(wb.SheetNames[0]);
                     processSheet(wb, wb.SheetNames[0]);
                 } catch (err) {
-                    alert("Error al parsear el libro de Excel.");
                     resetState();
+                    setSheetError('No se pudo leer el libro de Excel.');
                 } finally {
                     setIsParsingFile(false);
                 }
             }, 30);
         };
+        reader.onerror = () => {
+            resetState();
+            setSheetError('No se pudo leer el archivo seleccionado.');
+        };
         reader.readAsArrayBuffer(selectedFile);
     };
 
     const processSheet = (wb: XLSX.WorkBook, sheetName: string) => {
-        const ws = wb.Sheets[sheetName];
-        if (!ws) return;
-        const grid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null }) as any[][];
-        if (grid.length === 0) return;
-        parseFlatTable(grid);
-    };
-
-    const normalize = (val: any): string => {
-        if (val === null || val === undefined) return '';
-        return String(val).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "").trim();
-    };
-
-    const parseFlatTable = (grid: any[][]) => {
-        setRawGrid(grid);
-        let bestRowIdx = 0;
-        let maxMatches = -1;
-        const maxScan = Math.min(15, grid.length);
-
-        for (let r = 0; r < maxScan; r++) {
-            const row = grid[r];
-            if (!row) continue;
-            let matches = 0;
-            const normalizedCells = row.map(c => normalize(c));
-
-            EXPECTED_FIELDS.forEach(f => {
-                const hasMatch = f.synonyms.some(s => normalizedCells.includes(normalize(s)));
-                if (hasMatch) matches++;
-            });
-
-            if (matches > maxMatches) {
-                maxMatches = matches;
-                bestRowIdx = r;
-            }
+        setSource(null);
+        setMappings({});
+        setSelectedSondajes([]);
+        setSheetError('');
+        setSelectedSheet(sheetName);
+        try {
+            const prepared = assayImportSheet(wb.Sheets[sheetName]);
+            setSource(prepared);
+            setMappings(prepared.mappings);
+        } catch (error) {
+            setSheetError(error instanceof Error ? error.message : 'No se pudo leer la hoja.');
         }
-
-        setHeaderRowIdx(bestRowIdx);
-        const headerRow = grid[bestRowIdx] || [];
-        setExcelHeaders(headerRow.map((h, i) => h ? `${XLSX.utils.encode_col(i)}: ${String(h).trim()}` : `${XLSX.utils.encode_col(i)}: [Vacío]`));
-
-        const suggested: Record<string, number> = {};
-        const normalizedHeaders = headerRow.map(h => normalize(h));
-        const used = new Set<number>();
-
-        COLUMNS_CONFIG.forEach(f => {
-            const normExcel = normalize(f.excelName);
-            const normDb = normalize(f.dbName);
-
-            for (let i = 0; i < normalizedHeaders.length; i++) {
-                if (used.has(i)) continue;
-                const nh = normalizedHeaders[i];
-                if (!nh) continue; // Omitir columnas vacías para evitar asignaciones accidentales
-
-                if (nh === normExcel || nh === normDb) {
-                    suggested[f.dbName] = i;
-                    used.add(i);
-                    break;
-                }
-            }
-        });
-
-        COLUMNS_CONFIG.forEach(f => {
-            if (suggested[f.dbName] !== undefined) return;
-            const normExcel = normalize(f.excelName);
-            const normDb = normalize(f.dbName);
-
-            for (let i = 0; i < normalizedHeaders.length; i++) {
-                if (used.has(i)) continue;
-                const nh = normalizedHeaders[i];
-                if (!nh) continue; // Omitir columnas vacías para evitar asignaciones accidentales
-
-                if (nh.includes(normExcel) || normExcel.includes(nh)) {
-                    suggested[f.dbName] = i;
-                    used.add(i);
-                    break;
-                }
-            }
-        });
-
-        setMappings(suggested);
-        runGrouping(grid, bestRowIdx, suggested);
     };
 
     const handleMappingChange = (dbName: string, colIdx: number) => {
         setMappings(prev => {
             const next = { ...prev };
-            if (colIdx === -1) {
-                delete next[dbName];
-            } else {
-                next[dbName] = colIdx;
-            }
-            if (rawGrid) {
-                runGrouping(rawGrid, headerRowIdx, next);
-            }
+            if (colIdx < 0) delete next[dbName];
+            else if (!Object.entries(prev).some(([field, index]) => field !== dbName && index === colIdx)) next[dbName] = colIdx;
             return next;
         });
     };
 
-    const runGrouping = (grid: any[][], headerRowIndex: number, currentMappings: Record<string, number>) => {
-        const list: any[] = [];
-        const getVal = (row: any[], dbName: string) => {
-            const idx = currentMappings[dbName];
-            return idx !== undefined ? row[idx] : undefined;
-        };
-
-        for (let r = headerRowIndex + 1; r < grid.length; r++) {
-            const row = grid[r];
-            if (!row || row.length === 0) continue;
-
-            const sondaje = String(getVal(row, 'sondaje') || '').trim();
-            if (!sondaje) continue;
-
-            const record: Record<string, any> = { id: Date.now() + r };
-
-            COLUMNS_CONFIG.forEach(c => {
-                if (c.dbName === 'idd') {
-                    const rawIdd = getVal(row, 'idd');
-                    record.idd = Math.round(Number(clampValue('idd', rawIdd))) || r;
-                    return;
-                }
-                const rawVal = getVal(row, c.dbName);
-                record[c.dbName] = clampValue(c.dbName, rawVal);
-            });
-
-            // Respetar Código de muestra manual importado, sino autogenerar plantilla
-            const excelSampleCode = getVal(row, 'codigo_muestra');
-            record.codigo_muestra = excelSampleCode
-                ? String(excelSampleCode).trim()
-                : `${record.sondaje}-UCS-M${String(record.idd).padStart(2, '0')}`;
-
-            // Cálculo automatizado de Longitud de muestra
-            const desde = record.desde !== undefined && record.desde !== null && record.desde !== '' ? Number(record.desde) : null;
-            const hasta = record.hasta !== undefined && record.hasta !== null && record.hasta !== '' ? Number(record.hasta) : null;
-            record.longitud_muestra = (desde !== null && hasta !== null) ? parseFloat((hasta - desde).toFixed(2)) : '';
-
-            list.push(record);
-        }
-        setImportedState(list);
-    };
-
     const detectedSondajes = useMemo(() => {
-        const map: Record<string, number> = {};
-        importedState.forEach(row => {
-            const sName = String(row.sondaje || "").trim();
-            if (sName) {
-                map[sName] = (map[sName] || 0) + 1;
-            }
+        const map = new Map<string, number>();
+        importedState?.forEach(row => {
+            const name = importBorehole(row);
+            map.set(name, (map.get(name) ?? 0) + 1);
         });
-        return Object.entries(map)
+        return Array.from(map.entries())
             .map(([name, count]) => ({ name, count }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [importedState]);
 
     useEffect(() => {
-        if (detectedSondajes.length > 0 && selectedSondajes.length === 0) {
-            setSelectedSondajes([detectedSondajes[0].name]);
-        }
+        setSelectedSondajes(current => {
+            const available = new Set(detectedSondajes.map(item => item.name));
+            const retained = current.filter(name => available.has(name));
+            return retained.length || !detectedSondajes.length ? retained : [detectedSondajes[0].name];
+        });
     }, [detectedSondajes]);
 
     const handleAddSondaje = (name: string) => {
@@ -295,13 +171,11 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
     };
 
     const rowsToImport = useMemo(() => {
-        if (importMode === 'single') {
-            return importedState.filter(r => selectedSondajes.includes(String(r.sondaje).trim()));
-        }
-        return importedState;
+        const rows = importedState ?? [];
+        return importMode === 'single' ? rows.filter(row => selectedSondajes.includes(importBorehole(row))) : rows;
     }, [importMode, selectedSondajes, importedState]);
 
-    const showPerfWarning = importMode === 'all' && importedState.length > 500;
+    const showPerfWarning = importMode === 'all' && (importedState?.length ?? 0) > 500;
 
     const toggleAccordion = (key: string) => {
         setOpenAccordions(prev => ({ ...prev, [key]: !prev[key] }));
@@ -310,7 +184,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
 
 
     const handleImportClick = () => {
-        if (rowsToImport.length === 0) return;
+        if (rowsToImport.length === 0 || parsed?.issueCount) return;
         if (rowsToImport.length > 500) {
             setShowConfirmMasivo(true);
         } else {
@@ -319,6 +193,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
     };
 
     const triggerActualImport = () => {
+        if (parsed?.issueCount) return;
         onImport(rowsToImport);
         setSuccessCount(rowsToImport.length);
         setShowSuccessOverlay(true);
@@ -338,7 +213,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                         </div>
                         <div>
                             <h3 className="text-base font-black text-slate-100 uppercase tracking-wider">Importación de Ensayos Especiales</h3>
-                            <p className="text-xs text-slate-400 font-medium">Asignación paramétrica avanzada y pre-validación de datos consistente</p>
+                            <p className="text-xs text-slate-400 font-medium">Revisa las columnas antes de cargar las mediciones del Excel.</p>
                         </div>
                     </div>
                     <button onClick={() => { onClose(); resetState(); }} className="p-1.5 rounded-lg hover:bg-navy-800 text-slate-400 hover:text-slate-200 transition-colors">
@@ -347,12 +222,12 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                    <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".xlsx, .xls" hidden disabled={isParsingFile} />
                     {!file ? (
                         <div
                             onClick={() => !isParsingFile && fileInputRef.current?.click()}
                             className="border-2 border-dashed border-navy-800 hover:border-emerald-500/40 bg-navy-950/45 hover:bg-navy-950/70 rounded-xl p-10 text-center cursor-pointer transition-all space-y-4 group"
                         >
-                            <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".xlsx, .xls" className="hidden" disabled={isParsingFile} />
                             <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center mx-auto group-hover:scale-110 transition-transform">
                                 {isParsingFile ? (
                                     <div className="w-6 h-6 border-2 border-emerald-500/20 border-t-emerald-400 rounded-full animate-spin" />
@@ -360,11 +235,28 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                     <Upload size={22} />
                                 )}
                             </div>
-                            <p className="text-sm font-bold text-slate-200">{isParsingFile ? "Leyendo y analizando planilla Excel..." : "Arrastra tu planilla de Ensayos aquí o haz clic para explorar"}</p>
+                            <p className="text-sm font-bold text-slate-200">{isParsingFile ? "Leyendo planilla Excel…" : "Seleccionar planilla de ensayos"}</p>
                             <p className="text-xs text-slate-500 font-mono">{isParsingFile ? "Detectando cabeceras y mapeando columnas..." : "Soporta planillas .xlsx y .xls masivas (+9,000 registros)"}</p>
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div className="flex flex-wrap items-center gap-3 lg:col-span-3">
+                                <span className="font-semibold">{file.name}</span>
+                                {workbook && (
+                                    <label className="flex items-center gap-2">
+                                        Hoja
+                                        <select className="rounded-lg border border-navy-800 bg-navy-900 p-2" value={selectedSheet}
+                                            onChange={event => processSheet(workbook, event.target.value)}>
+                                            {sheets.map(sheet => <option key={sheet}>{sheet}</option>)}
+                                        </select>
+                                    </label>
+                                )}
+                                <button type="button" disabled={isParsingFile} onClick={() => fileInputRef.current?.click()}
+                                    className="rounded-lg border border-navy-800 px-3 py-2 font-semibold hover:bg-navy-900 disabled:opacity-50">
+                                    Cambiar archivo
+                                </button>
+                                {isParsingFile && <span role="status">Leyendo el archivo…</span>}
+                            </div>
 
                             {/* Panel Lateral: Mapeo agrupado por Acordeones */}
                             <div className="lg:col-span-1 glass-panel p-4 rounded-xl border border-navy-800 space-y-3 max-h-[60vh] overflow-y-auto bg-navy-950/40 custom-scrollbar">
@@ -374,7 +266,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                 </div>
                                 <div className="space-y-2">
                                     {Object.entries(MODULE_GROUPS).map(([modKey, modLabel]) => {
-                                        const modCols = COLUMNS_CONFIG.filter(c => c.module === modKey && c.dbName !== 'idd');
+                                        const modCols = COLUMNS_CONFIG.filter(c => c.module === modKey);
                                         if (modCols.length === 0) return null;
 
                                         const isOpenSection = openAccordions[modKey];
@@ -392,19 +284,17 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                                     <div className="p-2.5 space-y-3.5 bg-navy-950/10 border-t border-navy-850">
                                                         {modCols.map(f => {
                                                             const colIdx = mappings[f.dbName];
-                                                            const isCritical = CRITICAL_IMPORT_FIELDS.includes(f.dbName);
                                                             return (
                                                                 <div key={f.dbName} className="space-y-1 text-left">
                                                                     <div className="flex justify-between items-center">
                                                                         <span className="font-semibold text-slate-300">
-                                                                            {f.excelName} {isCritical && <span className="text-red-400">*</span>}
+                                                                            {f.excelName}
                                                                         </span>
                                                                         {colIdx !== undefined ? (
                                                                             <span className="text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">Mapeado</span>
-                                                                        ) : isCritical ? (
-                                                                            <span className="text-[9px] text-amber-500 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">Requerido</span>
+
                                                                         ) : (
-                                                                            <span className="text-[9px] text-slate-500 font-bold bg-slate-500/10 px-1.5 py-0.5 rounded border border-slate-500/20">Opcional</span>
+                                                                            <span className="text-[9px] text-slate-500 font-bold bg-slate-500/10 px-1.5 py-0.5 rounded border border-slate-500/20">Sin asignar</span>
                                                                         )}
                                                                     </div>
                                                                     <select
@@ -414,7 +304,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                                                     >
                                                                         <option value={-1}>— No Asignado —</option>
                                                                         {excelHeaders.map((eh, idx) => (
-                                                                            <option key={idx} value={idx}>{eh}</option>
+                                                                            <option key={idx} value={idx} disabled={mappedColumns.has(idx) && mappedColumns.get(idx) !== f.dbName}>{eh}</option>
                                                                         ))}
                                                                     </select>
                                                                 </div>
@@ -430,7 +320,16 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
 
                             {/* Panel Principal: Visualización previa y filtros */}
                             <div className="lg:col-span-2 space-y-4 animate-fade-in">
-                                {importedState.length > 0 && (
+                                {!!unassignedHeaders.length && (
+                                    <details className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3">
+                                        <summary className="cursor-pointer font-semibold">Columnas del Excel sin asignar ({unassignedHeaders.length})</summary>
+                                        <p className="mt-1">Asígnalas si deben formar parte de la importación.</p>
+                                        <ul className="mt-1 max-h-28 list-inside list-disc overflow-auto">
+                                            {unassignedHeaders.map(label => <li key={label}>{label}</li>)}
+                                        </ul>
+                                    </details>
+                                )}
+                                {(importedState?.length ?? 0) > 0 && (
                                     <div className="space-y-3 bg-navy-950/20 border border-navy-850 p-4 rounded-xl">
                                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Opciones de Filtrado de Sondajes:</label>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -523,7 +422,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                                     Importar todos los sondajes detectados sin discriminación.
                                                 </p>
                                                 <span className="text-[10px] mt-2 bg-orange-500/20 border border-orange-500/35 px-2.5 py-0.5 rounded-full w-fit font-black font-mono">
-                                                    {importedState.length} registros totales
+                                                    {(importedState?.length ?? 0)} registros totales
                                                 </span>
                                             </button>
                                         </div>
@@ -535,7 +434,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                         <AlertTriangle className="text-red-400 shrink-0 mt-0.5" size={16} />
                                         <div>
                                             <span className="font-black uppercase tracking-wider text-[9px] block mb-0.5">Alerta de Rendimiento:</span>
-                                            El archivo tiene <strong className="text-white font-mono">{importedState.length}</strong> registros. Importar todo de golpe ralentizará la base de datos de React. Se aconseja filtrar por sondaje.
+                                            El archivo tiene <strong className="text-white font-mono">{(importedState?.length ?? 0)}</strong> registros. Importar todo de golpe ralentizará la base de datos de React. Se aconseja filtrar por sondaje.
                                         </div>
                                     </div>
                                 )}
@@ -556,7 +455,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                                 <tbody>
                                                     {rowsToImport.slice(0, 5).map((row, i) => (
                                                         <tr key={i} className="border-b border-navy-900/40 bg-navy-900/10">
-                                                            <td className="py-2 px-3 font-semibold text-slate-200 border-r border-navy-900/20">{row.idd}</td>
+                                                            <td className="py-2 px-3 font-semibold text-slate-200 border-r border-navy-900/20">{row.idd ?? 'Por asignar'}</td>
                                                             <td className="py-2 px-3 border-r border-navy-900/20 font-bold text-orange-400">{row.sondaje}</td>
                                                             <td className="py-2 px-3 font-bold text-indigo-400 border-r border-navy-900/20">{row.codigo_muestra}</td>
                                                             <td className="py-2 px-3">{row.proyecto}</td>
@@ -572,6 +471,17 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                     )}
                 </div>
 
+                {(sheetError || !!parsed?.issueCount) && (
+                    <div role="alert" className="mx-6 mb-3 max-h-36 shrink-0 overflow-y-auto rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-800 dark:text-rose-200">
+                        {sheetError || (
+                            <>
+                                <p className="font-bold">{parsed?.issueCount} celdas necesitan corrección antes de importar.</p>
+                                <ul className="mt-1 list-inside list-disc">{parsed?.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+                            </>
+                        )}
+                    </div>
+                )}
+
                 <div className="flex flex-wrap gap-2 justify-end px-6 py-4 border-t border-navy-800/80 shrink-0 bg-navy-950/40">
                     <button type="button" onClick={() => { onClose(); resetState(); }} className="bg-navy-900 border border-navy-800 hover:bg-navy-850 text-slate-400 px-4 py-2 rounded-lg text-xs font-semibold">
                         Cancelar
@@ -579,7 +489,7 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                     <button
                         type="button"
                         onClick={handleImportClick}
-                        disabled={rowsToImport.length === 0}
+                        disabled={rowsToImport.length === 0 || !!parsed?.issueCount}
                         className="bg-emerald-500/20 border border-emerald-500/40 hover:bg-emerald-500/30 text-emerald-300 hover:text-white px-5 py-2 rounded-lg text-xs font-black flex items-center gap-1.5 disabled:opacity-30 disabled:cursor-not-allowed shadow-lg shadow-emerald-500/10 transition-all"
                         title="Carga los registros en la grilla para revisión antes de guardar"
                     >
@@ -631,9 +541,9 @@ export default function ExcelImportModal({ isOpen, onClose, onImport, apiBase, o
                                 <CheckCircle2 size={22} className="animate-scale-up" />
                             </div>
                             <div className="space-y-1">
-                                <h4 className="text-sm font-black text-slate-100 uppercase tracking-wider">Importación Completada</h4>
+                                <h4 className="text-sm font-black text-slate-100 uppercase tracking-wider">Registros preparados</h4>
                                 <p className="text-[11px] text-slate-400 leading-relaxed font-semibold">
-                                    Se han ingresado con éxito <span className="text-emerald-400 font-bold font-mono">{successCount}</span> nuevos registros geotécnicos especiales.
+                                    <span className="text-emerald-400 font-bold font-mono">{successCount}</span> filas listas para revisar. Usa Guardar Cambios en el Registro Maestro para persistirlas.
                                 </p>
                             </div>
                             <button

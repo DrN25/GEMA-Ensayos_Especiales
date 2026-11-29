@@ -75,3 +75,17 @@ actualización. No se ejecutó SQL Server durante el desarrollo. En un futuro de
 el responsable debe aplicar esta migración en la BD de producción antes de activar
 el backend actualizado; no se ejecuta automáticamente al iniciar la aplicación.
 No cambian las variables de Google Drive, JWT ni frontend.
+
+## Revisión de Ensayos
+
+Ejecuta [005_auditoria_ensayos.sql](005_auditoria_ensayos.sql) desde SSMS en la
+copia local de la base compartida. El script se puede repetir y crea únicamente
+las tablas de ejecución y detalle de Revisión de Ensayos. El backend lee el Registro
+Maestro y necesita lectura y escritura en esas dos tablas. La aplicación no
+aplica la migración automáticamente. En producción, aplícala antes de desplegar
+el código del módulo.
+
+En **Control de Calidad → Revisión de Ensayos**, pulsa **Ejecutar revisión**.
+La página consulta el resultado publicado. Durante una ejecución muestra el
+resultado anterior y consulta el estado del trabajo. Solo se conserva el último
+resultado completo, con sus hallazgos, pendientes y referencias de ajuste.

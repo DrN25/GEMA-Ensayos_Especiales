@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { FileSpreadsheet, Download, ShieldCheck, Plus, Trash2, Search } from 'lucide-react';
+import { FileSpreadsheet, Download, Plus, Trash2, Search } from 'lucide-react';
 import DataGrid from './DataGrid';
-import { type QAQCAlert } from '../utils/qaqcValidator';
 import { COLUMNS_CONFIG } from '../utils/columnsConfig';
 import { getGridVersion } from '../features/grid/flags';
 import { VirtualizedGrid } from '../features/grid/VirtualizedGrid';
@@ -11,10 +10,8 @@ interface GeotechPageProps {
     moduleName: string;
     records: Record<string, any>[];
     setRecords: React.Dispatch<React.SetStateAction<Record<string, any>[]>>;
-    qaqcAlerts: QAQCAlert[];
     onOpenImport: () => void;
     onOpenExport: () => void;
-    onValidate: () => void;
     highlightedCell: { idd: number; field: string } | null;
     clearHighlight: () => void;
     onFocusField: (idd: number, field: string, tab: string) => void;
@@ -45,10 +42,8 @@ export default function GeotechPage({
     moduleName,
     records,
     setRecords,
-    qaqcAlerts,
     onOpenImport,
     onOpenExport,
-    onValidate,
     highlightedCell,
     clearHighlight,
     onFocusField,
@@ -67,12 +62,10 @@ export default function GeotechPage({
     const [inputSondaje, setInputSondaje] = useState('');
     const [inputMuestra, setInputMuestra] = useState('');
     const [inputLaboratorio, setInputLaboratorio] = useState('');
-    const [inputQaqcStatus, setInputQaqcStatus] = useState('Todos');
 
     const [appliedSondaje, setAppliedSondaje] = useState('');
     const [appliedMuestra, setAppliedMuestra] = useState('');
     const [appliedLaboratorio, setAppliedLaboratorio] = useState('');
-    const [appliedQaqcStatus, setAppliedQaqcStatus] = useState('Todos');
 
     const uniqueLaboratorios = useMemo(() => {
         const isMaster = moduleName === 'registro_maestro';
@@ -109,24 +102,9 @@ export default function GeotechPage({
             if (appliedMuestra && !String(r.codigo_muestra || "").toLowerCase().includes(appliedMuestra.toLowerCase())) return false;
             if (appliedLaboratorio && r.laboratorio !== appliedLaboratorio) return false;
 
-            if (appliedQaqcStatus !== 'Todos') {
-                const rowAlerts = qaqcAlerts.filter(a => a.idd === r.idd);
-                const hasCritical = rowAlerts.some(a => a.type === 'CRÍTICO');
-                const hasWarning = rowAlerts.some(a => a.type === 'AVISO');
-
-                if (appliedQaqcStatus === 'Validado') {
-                    if (!r.sondaje || hasCritical) return false;
-                }
-                if (appliedQaqcStatus === 'Sin Validar') { // Con Advertencia
-                    if (!r.sondaje || !hasWarning || hasCritical) return false;
-                }
-                if (appliedQaqcStatus === 'No Valido') { // Crítico / Fallido
-                    if (!r.sondaje || !hasCritical) return false;
-                }
-            }
             return true;
         });
-    }, [records, moduleName, appliedSondaje, appliedMuestra, appliedLaboratorio, appliedQaqcStatus, qaqcAlerts]);
+    }, [records, moduleName, appliedSondaje, appliedMuestra, appliedLaboratorio]);
 
     const totalSondajes = useMemo(() => {
         return new Set(filteredRecords.map(r => r.sondaje).filter(Boolean)).size;
@@ -136,7 +114,6 @@ export default function GeotechPage({
         setAppliedSondaje(inputSondaje);
         setAppliedMuestra(inputMuestra);
         setAppliedLaboratorio(inputLaboratorio);
-        setAppliedQaqcStatus(inputQaqcStatus);
         if (onSearchServer) {
             onSearchServer(inputSondaje || inputMuestra);
         }
@@ -146,12 +123,10 @@ export default function GeotechPage({
         setInputSondaje('');
         setInputMuestra('');
         setInputLaboratorio('');
-        setInputQaqcStatus('Todos');
 
         setAppliedSondaje('');
         setAppliedMuestra('');
         setAppliedLaboratorio('');
-        setAppliedQaqcStatus('Todos');
         if (onSearchServer) {
             onSearchServer('');
         }
@@ -165,7 +140,7 @@ export default function GeotechPage({
             <div className="glass-panel flex flex-wrap justify-between items-center bg-navy-950/20 border border-navy-800 p-4 rounded-2xl gap-3 text-xs shadow-md">
                 <div>
                     <h4 className="text-sm font-black text-slate-100 uppercase tracking-wider">{TITLE_MAP[moduleName]}</h4>
-                    <p className="text-[11px] text-slate-400 font-normal">Consolidación, edición y validación en tiempo real</p>
+                    <p className="text-[11px] text-slate-400 font-normal">Consulta y edición de ensayos</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -210,18 +185,11 @@ export default function GeotechPage({
                         <Download size={13} />
                         <span>Exportar Excel</span>
                     </button>
-                    <button
-                        onClick={onValidate}
-                        className="flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
-                    >
-                        <ShieldCheck size={13} />
-                        <span>Validar QA/QC</span>
-                    </button>
                 </div>
             </div>
 
             {/* Bloque de Filtros Responsivo */}
-            <div className="glass-panel grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 bg-navy-950/20 border border-navy-800 p-4 rounded-2xl text-xs shadow-md">
+            <div className="glass-panel grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 bg-navy-950/20 border border-navy-800 p-4 rounded-2xl text-xs shadow-md">
                 <div className="space-y-1">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sondaje</span>
                     <input
@@ -255,21 +223,7 @@ export default function GeotechPage({
                         ))}
                     </select>
                 </div>
-                <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Estado QA/QC</span>
-                    <select
-                        value={inputQaqcStatus}
-                        onChange={e => setInputQaqcStatus(e.target.value)}
-                        className="w-full bg-navy-900 border border-navy-800 rounded-xl px-2 py-1.5 text-slate-200 cursor-pointer outline-none focus:border-sky-500 transition-colors"
-                    >
-                        <option value="Todos">Todos los Estados</option>
-                        <option value="Validado">Validado</option>
-                        <option value="Sin Validar">Con Advertencia</option>
-                        <option value="No Valido">Crítico / Fallido</option>
-                    </select>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between col-span-1 sm:col-span-2 md:col-span-4 lg:col-span-2 w-full gap-3 pt-2 lg:pt-0 lg:pl-4 lg:border-l lg:border-navy-800">
+                <div className="flex flex-wrap items-center justify-between col-span-1 sm:col-span-2 md:col-span-3 lg:col-span-2 w-full gap-3 pt-2 lg:pt-0 lg:pl-4 lg:border-l lg:border-navy-800">
                     <div className="flex items-center gap-2">
                         <button
                             onClick={handleSearch}
@@ -304,7 +258,6 @@ export default function GeotechPage({
                     moduleName={moduleName}
                     initialRecords={filteredRecords}
                     proyectosList={proyectosList}
-                    qaqcAlerts={qaqcAlerts}
                     onDeleteRow={onDeleteRow ? onDeleteRow : (id) => setRecords(prev => prev.filter(r => r.idd !== id))}
                     height="calc(100vh - 385px)"
                     page={page}
@@ -320,7 +273,6 @@ export default function GeotechPage({
                     moduleName={moduleName}
                     records={filteredRecords}
                     setRecords={setRecords}
-                    qaqcAlerts={qaqcAlerts}
                     onAddRow={() => { }}
                     onDeleteRow={onDeleteRow ? onDeleteRow : (id) => setRecords(prev => prev.filter(r => r.idd !== id))}
                     onInsertRowBelow={(idx) => {

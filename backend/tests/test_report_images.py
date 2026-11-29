@@ -81,7 +81,7 @@ def test_preview_uses_local_photos_without_storage_or_sql_writes(photo_setup, mo
     db, actor, store = photo_setup
     monkeypatch.setattr(images, 'storage', lambda: pytest.fail('Preview must not contact Drive'))
     emission = PreviewEmission(codigo_muestra='DH-UCS-M01', numero_informe='PREVIEW', fecha_emision=date.today(),
-                               fotografias_locales={'antes': {'ancho': 400, 'alto': 600}, 'despues': {'ancho': 800, 'alto': 1200}})
+                               fotografias_locales={'antes': {'ancho': 1600, 'alto': 2560}, 'despues': {'ancho': 1707, 'alto': 2560}})
     html = preview(emission, db, actor)['html']
     assert html.count('data-report-photo=') == 2
     assert '/api/reportes/imagenes/locales/antes' in html
@@ -230,11 +230,13 @@ def test_encoded_validation_limits_size_and_never_reads_unbounded():
             assert 0 < size <= 65536
             return super().read(size)
     assert inspect_jpeg(BoundedReader(JPEG)) == (len(JPEG), 200, 100, hashlib.sha256(JPEG).hexdigest())
+    large_jpeg = JPEG[:-2].replace(b'\x00\xc8', b'\x0a\x00') + b'\0' * (MAX_IMAGE_BYTES - len(JPEG)) + JPEG[-2:]
+    assert inspect_jpeg(BoundedReader(large_jpeg)) == (MAX_IMAGE_BYTES, 2560, 100, hashlib.sha256(large_jpeg).hexdigest())
     for content in (JPEG[:-2], b'<html>bad</html>', b'\xff\xd8BAD\xff\xd9', b'x'*(MAX_IMAGE_BYTES+1)):
         with pytest.raises(HTTPException):
             inspect_jpeg(BoundedReader(content))
     with pytest.raises(HTTPException):
-        jpeg_dimensions(JPEG.replace(b'\x00\xc8', b'\x20\x00'))
+        jpeg_dimensions(JPEG.replace(b'\x00\xc8', b'\x0a\x01'))
     assert images.photo_layout({}) == {}
 
 

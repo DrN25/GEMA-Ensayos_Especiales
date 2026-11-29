@@ -9,7 +9,6 @@ import {
   ChevronDown,
   RefreshCw,
   Menu,
-  ShieldCheck,
   Check,
   Layers,
   Database,
@@ -30,7 +29,6 @@ interface TopBarProps {
   saveStatus: 'synced' | 'unsaved' | 'error' | 'saving';
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
-  hasAlerts: boolean;
   checkModuleModified: (tab: string) => boolean;
 }
 
@@ -47,9 +45,9 @@ const MODULE_LABELS: Record<string, string> = {
   corte: 'Corte Directo',
   triaxial: 'Compresión Triaxial',
   propiedades: 'Propiedades Físicas',
-  auditoria: 'Auditoría QA/QC Masiva',
   proyectos: 'Proyectos y Canteras',
   revision_excel: 'Revisión de Excel',
+  auditoria_ensayos: 'Revisión de Ensayos',
   reportes: 'Reportes'
 };
 
@@ -67,7 +65,6 @@ export default function TopBar({
   saveStatus,
   isSidebarCollapsed,
   onToggleSidebar,
-  hasAlerts,
   checkModuleModified
 }: TopBarProps) {
   const { testAccess } = useAuth();
@@ -77,8 +74,8 @@ export default function TopBar({
   const isTestModule = testModules.includes(currentTab);
   const isRegistration = currentTab === 'registro_ensayos' || currentTab === 'propuesta_registro';
   const isUsersPage = currentTab === 'usuarios';
-  const isExcelReview = currentTab === 'revision_excel';
-  const isModified = !isExcelReview && !isUsersPage && !isRegistration && checkModuleModified(currentTab);
+  const isQualityControl = currentTab === 'revision_excel' || currentTab === 'auditoria_ensayos';
+  const isModified = !isQualityControl && !isUsersPage && !isRegistration && checkModuleModified(currentTab);
 
   return (
     <header className="min-h-16 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 md:px-6 py-2 border-b border-navy-800 bg-navy-950/40 backdrop-blur z-10 shrink-0 select-none text-left">
@@ -183,14 +180,14 @@ export default function TopBar({
         )}
 
         {/* Save Controls */}
-        {!isExcelReview && !isUsersPage && !isRegistration && currentTab !== 'reportes' && currentTab !== 'dashboard' && (
+        {!isQualityControl && !isUsersPage && !isRegistration && currentTab !== 'reportes' && currentTab !== 'dashboard' && (
           <div className="relative shrink-0">
             {isTestModule ? (
               <div className="inline-flex rounded-lg shadow-sm border border-navy-800 bg-navy-900">
                 <button
                   type="button"
                   onClick={onSaveAll}
-                  disabled={saveStatus === 'saving' || hasAlerts}
+                  disabled={saveStatus === 'saving'}
                   className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-l-lg transition-all ${
                     saveStatus === 'saving'
                       ? 'text-slate-400 cursor-not-allowed'
@@ -243,7 +240,7 @@ export default function TopBar({
             ) : (
               <button
                 onClick={onSaveAll}
-                disabled={saveStatus === 'saving' || hasAlerts}
+                disabled={saveStatus === 'saving'}
                 className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all shadow-sm active:scale-95 border ${
                   saveStatus === 'saving'
                     ? 'bg-navy-900 border-navy-800 text-slate-400 cursor-not-allowed'

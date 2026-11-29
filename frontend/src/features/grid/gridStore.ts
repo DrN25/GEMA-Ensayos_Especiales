@@ -1,44 +1,32 @@
 // frontend/src/features/grid/gridStore.ts
 import { create } from 'zustand';
 import type { CellCoordinate } from './types';
-import type { QAQCAlert } from './schema';
 import { deltaManager } from './storage/deltaManager';
 import {
-  COLUMNS_SCHEMA,
   COLUMNS_SCHEMA_MAP,
-  validateRow,
-  validateDesdeVsHasta,
   computeConvertiblePairUpdate
 } from './schema';
 
 /**
- * Validador unificado a nivel de fila que combina reglas de celda del esquema
- * y reglas relacionales de profundidades (Desde vs Hasta).
- */
-function validateRowCombined(row: Record<string, any>): QAQCAlert[] {
-  const cellAlerts = validateRow(row, COLUMNS_SCHEMA);
-  const depthAlerts = validateDesdeVsHasta(row);
-  return [...cellAlerts, ...depthAlerts];
-}
-
-/**
  * Recalcula campos dependientes y autogenerados de forma pura según el esquema SSOT.
  */
-function recalculateDerivedFields(row: Record<string, any>, colKey?: string) {
+function recalculateDerivedFields(row: Record<string, any>, colKey?: string, onlyMissing = false) {
+  if (!colKey && row._source === 'excel') return;
+  const canCalculate = (field: string) => !onlyMissing || !(field in row);
   // Capacidad de pares convertibles bidireccionales (Etapa C)
   if (colKey && (colKey === 'traccion_resistencia_kgcm2' || colKey === 'traccion_resistencia_mpa')) {
     const pairUpdates = computeConvertiblePairUpdate(colKey, row[colKey], row);
     Object.assign(row, pairUpdates);
   }
 
-  if (!colKey || colKey === 'sondaje') {
+  if ((!colKey || colKey === 'sondaje') && canCalculate('codigo_muestra')) {
     const codeCol = COLUMNS_SCHEMA_MAP.get('codigo_muestra');
     if (codeCol?.autoGenerate && (!row.codigo_muestra || String(row.codigo_muestra).trim() === '')) {
       row.codigo_muestra = codeCol.autoGenerate(row);
     }
   }
 
-  if (!colKey || colKey === 'desde' || colKey === 'hasta') {
+  if ((!colKey || colKey === 'desde' || colKey === 'hasta') && canCalculate('longitud_muestra')) {
     const longCol = COLUMNS_SCHEMA_MAP.get('longitud_muestra');
     if (longCol?.calculate) {
       const calc = longCol.calculate(row);
@@ -48,7 +36,7 @@ function recalculateDerivedFields(row: Record<string, any>, colKey?: string) {
     }
   }
 
-  if (!colKey || colKey === 'ucs_carga_rotura' || colKey === 'ucs_diametro') {
+  if ((!colKey || colKey === 'ucs_carga_rotura' || colKey === 'ucs_diametro') && canCalculate('ucs_resistencia_calculada')) {
     const ucsCalcCol = COLUMNS_SCHEMA_MAP.get('ucs_resistencia_calculada');
     if (ucsCalcCol?.calculate) {
       const calc = ucsCalcCol.calculate(row);
@@ -58,7 +46,7 @@ function recalculateDerivedFields(row: Record<string, any>, colKey?: string) {
     }
   }
 
-  if (!colKey || colKey === 'corte_esf_normal_kpa') {
+  if ((!colKey || colKey === 'corte_esf_normal_kpa') && canCalculate('corte_esf_normal_mpa')) {
     const normCol = COLUMNS_SCHEMA_MAP.get('corte_esf_normal_mpa');
     if (normCol?.calculate) {
       const calc = normCol.calculate(row);
@@ -68,7 +56,7 @@ function recalculateDerivedFields(row: Record<string, any>, colKey?: string) {
     }
   }
 
-  if (!colKey || colKey === 'corte_esf_corte_kpa') {
+  if ((!colKey || colKey === 'corte_esf_corte_kpa') && canCalculate('corte_esf_corte_mpa')) {
     const corteCol = COLUMNS_SCHEMA_MAP.get('corte_esf_corte_mpa');
     if (corteCol?.calculate) {
       const calc = corteCol.calculate(row);
@@ -88,8 +76,6 @@ export interface GridStoreState {
   rowVersions: Map<number, number>;
   dataVersion: number;
 
-  // QA/QC Incremental en O(1)
-  qaqcAlertsByRowId: Map<number, QAQCAlert[]>;
 
   // Celda activa y editor flotante
   activeCell: CellCoordinate | null;
@@ -123,8 +109,6 @@ export interface GridStoreState {
   getRow: (idx: number) => Record<string, any> | undefined;
   getRowById: (rowId: number) => Record<string, any> | undefined;
   getAllRecords: () => Record<string, any>[];
-  getQaqcAlerts: () => QAQCAlert[];
-  getQaqcAlertsForRow: (rowId: number) => QAQCAlert[];
 }
 
 /**
@@ -154,7 +138,6 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
   rowVersions: new Map(),
   dataVersion: 0,
 
-  qaqcAlertsByRowId: new Map(),
 
   activeCell: null,
   editingCell: null,
@@ -168,7 +151,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
     const ids: number[] = [];
     const versions = new Map<number, number>();
     const dirty = new Set<number>();
-    const alertsMap = new Map<number, QAQCAlert[]>();
+    const priorOriginals = get().originalRecordsById;
     let max = 0;
 
     for (let i = 0; i < records.length; i++) {
@@ -179,17 +162,18 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
 
       // Clon superficial de cada registro para tracking de dirty/revert
       const rowClone = { ...r, idd: id };
-      recalculateDerivedFields(rowClone);
+      recalculateDerivedFields(rowClone, undefined, true);
       map.set(id, rowClone);
-      originals.set(id, { ...rowClone });
+      if (r._source === 'excel') {
+        const prior = priorOriginals.get(id);
+        if (prior) originals.set(id, prior);
+        dirty.add(id);
+      } else {
+        originals.set(id, { ...rowClone });
+      }
       ids.push(id);
       versions.set(id, 1);
 
-      // Validación QA/QC incremental inicial (solo almacena si hay alertas)
-      const rowAlerts = validateRowCombined(rowClone);
-      if (rowAlerts.length > 0) {
-        alertsMap.set(id, rowAlerts);
-      }
 
       if (options.markAllDirty) {
         dirty.add(id);
@@ -202,7 +186,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
         const rawId = origR.idd !== undefined ? Number(origR.idd) : undefined;
         if (rawId !== undefined) {
           const clone = { ...origR, idd: rawId };
-          recalculateDerivedFields(clone);
+          recalculateDerivedFields(clone, undefined, true);
           originals.set(rawId, clone);
         }
       }
@@ -215,7 +199,6 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       maxIdd: max,
       rowVersions: versions,
       dataVersion: get().dataVersion + 1,
-      qaqcAlertsByRowId: alertsMap,
       dirtyRowIds: dirty,
       deletedRowIds: new Set(),
       activeCell: ids.length > 0 ? { rowIdx: 0, colKey: 'sondaje' } : null,
@@ -244,7 +227,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
   },
 
   commitEditing: () => {
-    const { editingCell, editorValue, rowIds, recordsById, originalRecordsById, rowVersions, dirtyRowIds, qaqcAlertsByRowId } = get();
+    const { editingCell, editorValue, rowIds, recordsById, originalRecordsById, rowVersions, dirtyRowIds } = get();
     if (!editingCell) return;
 
     const rowId = editingCell.rowId !== undefined ? editingCell.rowId : rowIds[editingCell.rowIdx];
@@ -275,13 +258,6 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       // Recalcular campos derivados tras la edición
       recalculateDerivedFields(row, editingCell.colKey);
 
-      // Revalidación QA/QC incremental SOLO para la fila modificada O(1)
-      const rowAlerts = validateRowCombined(row);
-      if (rowAlerts.length > 0) {
-        qaqcAlertsByRowId.set(rowId, rowAlerts);
-      } else {
-        qaqcAlertsByRowId.delete(rowId);
-      }
 
       rowVersions.set(rowId, (rowVersions.get(rowId) || 1) + 1);
       set({ editingCell: null, dataVersion: get().dataVersion + 1 });
@@ -296,7 +272,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
   },
 
   updateCellValue: (rowIdx, colKey, value) => {
-    const { rowIds, recordsById, originalRecordsById, rowVersions, dirtyRowIds, qaqcAlertsByRowId } = get();
+    const { rowIds, recordsById, originalRecordsById, rowVersions, dirtyRowIds } = get();
     const rowId = rowIds[rowIdx];
     if (rowId === undefined) return;
 
@@ -313,14 +289,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
         dirtyRowIds.delete(rowId);
       }
 
-      // Revalidación QA/QC incremental O(1)
       recalculateDerivedFields(row, colKey);
-      const rowAlerts = validateRowCombined(row);
-      if (rowAlerts.length > 0) {
-        qaqcAlertsByRowId.set(rowId, rowAlerts);
-      } else {
-        qaqcAlertsByRowId.delete(rowId);
-      }
 
       rowVersions.set(rowId, (rowVersions.get(rowId) || 1) + 1);
       set({ dataVersion: get().dataVersion + 1 });
@@ -334,7 +303,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       state.commitEditing();
     }
 
-    const { rowIds, recordsById, maxIdd, rowVersions, dirtyRowIds, qaqcAlertsByRowId } = get();
+    const { rowIds, recordsById, maxIdd, rowVersions, dirtyRowIds } = get();
     const parentId = rowIds[idx];
     const parent = parentId !== undefined ? recordsById.get(parentId) : undefined;
 
@@ -356,12 +325,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
     rowVersions.set(newId, 1);
     dirtyRowIds.add(newId);
 
-    // QA/QC incremental para la nueva fila
     recalculateDerivedFields(newRow);
-    const newAlerts = validateRowCombined(newRow);
-    if (newAlerts.length > 0) {
-      qaqcAlertsByRowId.set(newId, newAlerts);
-    }
 
     set({
       maxIdd: newId,
@@ -386,13 +350,12 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       }
     }
 
-    const { rowIds, recordsById, originalRecordsById, dirtyRowIds, deletedRowIds, qaqcAlertsByRowId } = get();
+    const { rowIds, recordsById, originalRecordsById, dirtyRowIds, deletedRowIds } = get();
     const idx = rowIds.indexOf(rowId);
     if (idx >= 0) {
       rowIds.splice(idx, 1);
     }
     recordsById.delete(rowId);
-    qaqcAlertsByRowId.delete(rowId);
 
     if (dirtyRowIds.has(rowId)) {
       dirtyRowIds.delete(rowId);
@@ -454,14 +417,13 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       dataVersion: get().dataVersion + 1,
       dirtyRowIds: new Set(),
       deletedRowIds: new Set(),
-      qaqcAlertsByRowId: new Map(),
       activeCell: null,
       editingCell: null
     });
   },
 
   importRecords: (records) => {
-    const { recordsById, rowIds, rowVersions, dirtyRowIds, qaqcAlertsByRowId } = get();
+    const { recordsById, rowIds, rowVersions, dirtyRowIds } = get();
     let max = get().maxIdd;
 
     for (let i = 0; i < records.length; i++) {
@@ -471,20 +433,14 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       if (id > max) max = id;
 
       const rowClone = { ...r, idd: id };
-      recordsById.set(id, rowClone);
-      if (!rowIds.includes(id)) {
+      if (!recordsById.has(id)) {
         rowIds.push(id);
       }
+      recordsById.set(id, rowClone);
       rowVersions.set(id, (rowVersions.get(id) || 0) + 1);
       dirtyRowIds.add(id);
 
       recalculateDerivedFields(rowClone);
-      const rowAlerts = validateRowCombined(rowClone);
-      if (rowAlerts.length > 0) {
-        qaqcAlertsByRowId.set(id, rowAlerts);
-      } else {
-        qaqcAlertsByRowId.delete(id);
-      }
     }
 
     set({
@@ -497,7 +453,7 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
   },
 
   discardAllChanges: () => {
-    const { originalRecordsById, recordsById, rowIds, dirtyRowIds, deletedRowIds, qaqcAlertsByRowId, rowVersions } = get();
+    const { originalRecordsById, recordsById, rowIds, dirtyRowIds, deletedRowIds, rowVersions } = get();
     if (get().editingCell) {
       set({ editingCell: null });
     }
@@ -506,16 +462,8 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
     for (const [id, orig] of originalRecordsById.entries()) {
       if (recordsById.has(id)) {
         const reverted = { ...orig };
-        recalculateDerivedFields(reverted);
         recordsById.set(id, reverted);
 
-        // Revalidación QA/QC incremental
-        const alerts = validateRowCombined(reverted);
-        if (alerts.length > 0) {
-          qaqcAlertsByRowId.set(id, alerts);
-        } else {
-          qaqcAlertsByRowId.delete(id);
-        }
         rowVersions.set(id, (rowVersions.get(id) || 1) + 1);
       }
     }
@@ -529,7 +477,6 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
     }
     for (const id of insertedIds) {
       recordsById.delete(id);
-      qaqcAlertsByRowId.delete(id);
       const idx = rowIds.indexOf(id);
       if (idx >= 0) rowIds.splice(idx, 1);
     }
@@ -539,14 +486,9 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       const orig = originalRecordsById.get(id);
       if (orig) {
         const restored = { ...orig };
-        recalculateDerivedFields(restored);
         recordsById.set(id, restored);
         if (!rowIds.includes(id)) {
           rowIds.push(id);
-        }
-        const alerts = validateRowCombined(restored);
-        if (alerts.length > 0) {
-          qaqcAlertsByRowId.set(id, alerts);
         }
         rowVersions.set(id, (rowVersions.get(id) || 1) + 1);
       }
@@ -627,20 +569,5 @@ export const useGridStore = create<GridStoreState>((set, get) => ({
       result[i] = recordsById.get(rowIds[i])!;
     }
     return result;
-  },
-
-  getQaqcAlerts: () => {
-    const { qaqcAlertsByRowId } = get();
-    const result: QAQCAlert[] = [];
-    for (const alerts of qaqcAlertsByRowId.values()) {
-      for (let i = 0; i < alerts.length; i++) {
-        result.push(alerts[i]);
-      }
-    }
-    return result;
-  },
-
-  getQaqcAlertsForRow: (rowId: number) => {
-    return get().qaqcAlertsByRowId.get(rowId) || [];
   }
 }));

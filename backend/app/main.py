@@ -15,10 +15,10 @@ from app.database import engine, Base, auto_heal_schema, get_db
 from app.auth.router import admin, auth, current_user, work_user
 from app.routers.ensayos import router as ensayos_router
 from app.routers.proyectos import router as proyectos_router
-from app.routers.auditoria import router as auditoria_router
 from app.routers.config import router as config_router
 from app.reportes.router import router as reportes_router
 from app.revision_excel.router import router as revision_excel_router
+from app.assay_audit.router import router as assay_audit_router
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,11 +28,10 @@ app = FastAPI(
     version="3.0"
 )
 
-# Directorio de uploads para reportes y auditorías
+# Acceso autenticado a archivos históricos
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 uploads_dir = os.path.join(BASE_DIR, "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
-os.makedirs(os.path.join(uploads_dir, "auditoria_history"), exist_ok=True)
 
 uploads = StaticFiles(directory=uploads_dir)
 
@@ -64,10 +63,10 @@ require_session = [Depends(current_user)]
 work_access = [Depends(work_user)]
 app.include_router(ensayos_router, dependencies=work_access)
 app.include_router(proyectos_router, dependencies=work_access)
-app.include_router(auditoria_router, dependencies=require_session)
 app.include_router(config_router, dependencies=work_access)
 app.include_router(reportes_router, dependencies=work_access)
 app.include_router(revision_excel_router, dependencies=work_access)
+app.include_router(assay_audit_router, dependencies=work_access)
 
 @app.get("/api/uploads/{file_path:path}", dependencies=require_session)
 @app.head("/api/uploads/{file_path:path}", dependencies=require_session, include_in_schema=False)

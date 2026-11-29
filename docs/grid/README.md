@@ -23,7 +23,7 @@ La selección de la versión de la grilla está centralizada en [`frontend/src/f
 ### `frontend/src/features/grid/`
 * `VirtualizedGrid.tsx`: Componente contenedor principal. Maneja la virtualización de filas con `@tanstack/react-virtual`, el montaje de cabeceras con `@tanstack/react-table`, navegación con flechas de teclado, tooltip delegado y barra de paginación inferior.
 * `FloatingEditor.tsx`: Input o selector flotante posicionado de forma absoluta sobre la celda activa, con validación reactiva en tiempo real contra el esquema de columnas.
-* `gridStore.ts`: Store global en Zustand (`useGridStore`). Mantiene registros normalizados por `idd` en `Map<number, Record<string, any>>`, snapshots originales (`originalRecordsById`), seguimiento de modificaciones (`dirtyRowIds`), eliminaciones (`deletedRowIds`), alertas QA/QC (`qaqcAlertsByRowId`) y operaciones de descarte.
+* `gridStore.ts`: Store global en Zustand (`useGridStore`). Mantiene registros normalizados por `idd` en `Map<number, Record<string, any>>`, snapshots originales (`originalRecordsById`), seguimiento de modificaciones (`dirtyRowIds`), eliminaciones (`deletedRowIds`) y operaciones de descarte.
 * `columnsDefinition.ts`: Transforma las definiciones de `ColumnSchema` a `GridColumnDef` consumibles por `VirtualizedGrid` (`schemaToGridColumnDef` y `getGridColumnsForModule`).
 * `flags.ts`: Lógica de resolución de versión (`getGridVersion` y `setGridVersion`).
 * `types.ts`: Tipos TypeScript de coordenadas de celda (`CellCoordinate`), editor flotante (`FloatingEditorPosition`) y definición de columnas de la grilla (`GridColumnDef`).
@@ -31,10 +31,10 @@ La selección de la versión de la grilla está centralizada en [`frontend/src/f
 
 ### `frontend/src/features/grid/schema/`
 * `types.ts`: Interfaces nucleares (`ColumnSchema`, `ColumnDataType`, `EmptyPolicy`, `QAQCAlert`, `ColumnConstraints`) y definición de `GLOBAL_EMPTY_TOKENS: readonly string[] = ['-', '--']`.
-* `columns.ts`: Catálogo declarativo Single Source of Truth (SSOT). Lista las 50 columnas del sistema (48 de datos geomecánicos + 2 de control en interfaz: `qaqc_validacion` y `acciones_col`), exportando `COLUMNS_SCHEMA` y `COLUMNS_SCHEMA_MAP`.
+* `columns.ts`: Catálogo declarativo Single Source of Truth (SSOT). Lista las 49 columnas de la grilla (48 de datos geomecánicos y la columna `acciones_col`), exportando `COLUMNS_SCHEMA` y `COLUMNS_SCHEMA_MAP`.
 * `columnFactories.ts`: Factorías tipadas para construir columnas (`textColumn`, `decimalColumn`, `integerColumn`, `selectColumn`, `calculatedColumn`, `actionColumn`).
 * `convertiblePairs.ts`: Definición de pares convertibles bidireccionales ($kg/cm^2 \leftrightarrow MPa$), fórmulas de cálculo y la función `isConvertibleFieldReadOnly`.
-* `validationEngine.ts`: Motor de evaluación que valida celdas individuales (`validateCell`) y filas combinadas (`validateRowCombined`) contra restricciones físicas y políticas de vacíos.
+* `validationEngine.ts`: Motor de evaluación que valida celdas individuales (`validateCell`) y filas (`validateRow`) para comprobaciones del esquema contra restricciones físicas y políticas de vacíos.
 * `dependencyRules.ts`: Reglas de dependencia entre columnas (`DEPENDENCY_RULES`) y configuración de tolerancia UCS (`UCS_TOLERANCE_CONFIG`).
 * `tableValidators.ts`: Validaciones a nivel de conjunto de datos (Desde vs Hasta, solapes de intervalos y códigos duplicados).
 * `index.ts`: Re-exportación del módulo y función `getSchemaColumnsForModule` para filtrar columnas por módulo geomecánico.
@@ -71,7 +71,7 @@ flowchart TD
 5. **Edición:** Al pulsar doble clic o Enter sobre una celda editable, se abre `FloatingEditor.tsx`. Al confirmar con Enter o desenfocar (`onBlur`):
    * Se ejecuta `commitEditing()`.
    * Se compara el valor editado contra `originalRecordsById`. Si difiere, el `rowId` se añade a `dirtyRowIds`. Si vuelve al valor original, se elimina de `dirtyRowIds` (smart revert).
-   * Se recalculan campos derivados de la fila y se ejecuta `validateRowCombined()` actualizando `qaqcAlertsByRowId` de forma incremental.
+   * Se recalculan campos derivados de la fila.
    * Se programa `deltaManager.scheduleDebouncedSave(get())`, que tras 500 ms escribe el delta en IndexedDB.
 6. **Guardado:** Al presionar "Guardar Cambios", `handleSaveAll()` envía las eliminaciones a `/api/ensayos/batch-delete` y los registros dirty en lotes de 500 a `/api/ensayos/batch-upsert`. Tras recibir HTTP 200, limpia `dirtyRowIds`, invoca `deltaManager.clear()` y vuelve al estado `synced`.
 
@@ -102,7 +102,7 @@ El archivo [`columns.ts`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/Ensayos_Especia
 
 ### Columnas de Observación
 * **`traccion_observaciones`:** Identificador: `traccion_observaciones`, cabecera `'Observaciones TI'`, grupo `'Tracción Indirecta'`. Corresponde al campo `traccion_observaciones = Column(String(500))` en [`backend/app/models.py`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/Ensayos_Especiales/Sistema/backend/app/models.py#L50).
-* **`observacion`:** Identificador: `observacion`, cabecera `'Observaciones'`, grupo `'Validación y Cierre'`. Corresponde a `observacion = Column(String(500))` en `backend/app/models.py`.
+* **`observacion`:** Identificador: `observacion`, cabecera `'Observaciones'`, grupo `'Cierre'`. Corresponde a `observacion = Column(String(500))` en `backend/app/models.py`.
 
 ---
 
@@ -159,7 +159,6 @@ Ubicado en [`gridStore.ts`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/Ensayos_Espec
 * **Dirty Tracking y Smart Revert:**
   * Al editar, si `isRecordDifferent(row, original)` es verdadero, el `rowId` se añade a `dirtyRowIds`.
   * Si el usuario restaura el valor que tenía el snapshot original, el `rowId` se remueve automáticamente de `dirtyRowIds`.
-* **Notificación Incremental:** La revalidación tras editar se ejecuta en $O(1)$ sobre la fila modificada mediante `validateRowCombined(row)`, actualizando únicamente la entrada de esa fila en `qaqcAlertsByRowId`.
 
 ---
 
@@ -173,7 +172,7 @@ Implementado en [`VirtualizedGrid.tsx`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/E
 * **Filas Espaciadoras:** `virtualPaddingTop` y `virtualPaddingBottom` mantienen la altura total calculada del contenedor (`totalVirtualSize`).
 * **Columnas Fijas (Sticky):**
   * Columnas fijas a la izquierda (`idd`, `sondaje`, `codigo_muestra`): `sticky left-0`, con offset acumulado (`stickyOffset`).
-  * Columnas fijas a la derecha (`qaqc_validacion`, `acciones_col`): `sticky right-0`, con offset acumulado (`stickyRightOffset`).
+  * La columna `acciones_col` se fija a la derecha con `sticky`.
 * **Cabecera de 2 Niveles (`GridHeader`):** Memoizada con `React.memo` para no re-renderizar al mover la celda activa. Fila superior para grupos (`h-7`) y fila inferior para columnas hoja (`h-8.5`).
 * **Redimensionamiento:** `handleStartResize` captura el puntero (`setPointerCapture`) y manipula directamente el estilo `style.width` de los elementos `<col>` y `<th>` en el DOM sin disparar re-renders de React durante el arrastre. El commit definitivo se persiste al soltar el ratón (`onPointerUp`).
 * **Editor Flotante (`FloatingEditor.tsx`):** Un contenedor posicionado absolutamente sobre la celda activa mediante `top`, `left`, `width` y `height`. Contiene validación en caliente y maneja eventos `Enter`, `Tab`, `Escape` y `onBlur`.
@@ -185,7 +184,6 @@ Implementado en [`VirtualizedGrid.tsx`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/E
 
 * **Lotes de Envío:** En [`App.tsx`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/Ensayos_Especiales/Sistema/frontend/src/App.tsx), los registros modificados obtenidos con `useGridStore.getState().getDirtyRecords()` se particionan en bloques de 500 filas (`chunkSize = 500`) y se envían a `POST /api/ensayos/batch-upsert`.
 * **Eliminaciones:** Se envían como un arreglo numérico de identificadores a `POST /api/ensayos/batch-delete`.
-* **Política de Bloqueo:** Si existen alertas de severidad `CRÍTICO` en el conjunto, el guardado se interrumpe y se presenta el modal de alerta (`SaveBlockingModal`).
 * **Colisiones de IDD:** Si al importar datos existen IDs duplicados con registros locales, se abre `IdCollisionModal` para permitir reasignar identificadores o descartar duplicados.
 
 ---

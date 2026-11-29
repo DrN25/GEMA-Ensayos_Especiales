@@ -2,13 +2,11 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { ColumnDef } from '../utils/columnsConfig';
 import { getColumnsForModule, COLUMNS_CONFIG, clampValue } from '../utils/columnsConfig';
 import { Plus, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { QAQCAlert } from '../utils/qaqcValidator';
 
 interface DataGridProps {
   moduleName: string;
   records: Record<string, any>[];
   setRecords: React.Dispatch<React.SetStateAction<Record<string, any>[]>>;
-  qaqcAlerts: QAQCAlert[];
   onAddRow: () => void;
   onDeleteRow: (idd: number) => void;
   onInsertRowBelow: (index: number) => void;
@@ -28,7 +26,6 @@ export default function DataGrid({
   moduleName,
   records,
   setRecords,
-  qaqcAlerts,
   onAddRow,
   onDeleteRow,
   onInsertRowBelow,
@@ -196,63 +193,7 @@ export default function DataGrid({
     );
   };
 
-  // ponytail: Map indexing eliminates O(N) linear scans per cell and per row,
-  // making border and badge lookups instant O(1) regardless of dataset size (+9000 rows).
-  const alertsByCell = useMemo(() => {
-    const map = new Map<string, QAQCAlert>();
-    for (let i = 0; i < qaqcAlerts.length; i++) {
-      const a = qaqcAlerts[i];
-      map.set(`${a.idd}:${a.field}`, a);
-    }
-    return map;
-  }, [qaqcAlerts]);
-
-  const alertsByRow = useMemo(() => {
-    const map = new Map<number, { hasCritical: boolean; hasWarning: boolean }>();
-    for (let i = 0; i < qaqcAlerts.length; i++) {
-      const a = qaqcAlerts[i];
-      const entry = map.get(a.idd) || { hasCritical: false, hasWarning: false };
-      if (a.type === 'CRÍTICO') entry.hasCritical = true;
-      else entry.hasWarning = true;
-      map.set(a.idd, entry);
-    }
-    return map;
-  }, [qaqcAlerts]);
-
-  const getCellBorderClass = (idd: number, field: string) => {
-    const alert = alertsByCell.get(`${idd}:${field}`);
-    if (!alert) return "border border-navy-800";
-    if (alert.type === 'CRÍTICO') {
-      return "border-2 border-rose-500 shadow-[inset_0_0_8px_rgba(244,63,94,0.3)]";
-    }
-    return "border-2 border-amber-500 shadow-[inset_0_0_8px_rgba(245,158,11,0.3)]";
-  };
-
-  const getQaqcValidationBadge = (idd: number, rec: any) => {
-    if (!rec.sondaje) {
-      return (
-        <span className="px-2.5 py-1 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20 uppercase tracking-wide">
-          Sin Validar
-        </span>
-      );
-    }
-    const rowStatus = alertsByRow.get(idd);
-    if (rowStatus?.hasCritical) {
-      return (
-        <span className="px-2.5 py-1 rounded text-xs font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 uppercase tracking-wide animate-pulse">
-          No Válido
-        </span>
-      );
-    }
-    return (
-      <span className="px-2.5 py-1 rounded text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase tracking-wide">
-        Validado
-      </span>
-    );
-  };
-
-  // ponytail: client-side slicing ensures DOM only ever renders pageSize (<=50) rows,
-  // preventing browser freeze when user loads or imports hundreds or thousands of rows.
+  // Acota las filas renderizadas cuando la grilla recibe un lote de registros.
   const isClientPaginated = records.length > pageSize;
   const computedTotalPages = isClientPaginated ? Math.ceil(records.length / pageSize) : (totalPages || 1);
   const displayedRecords = useMemo(() => {
@@ -417,7 +358,7 @@ export default function DataGrid({
             </div>
             <div className="text-center space-y-0.5">
               <p className="text-xs font-bold text-slate-200 uppercase tracking-wider">Cargando ensayos geotécnicos...</p>
-              <p className="text-[11px] text-slate-400 font-medium">Sincronizando grilla y validaciones QA/QC</p>
+              <p className="text-[11px] text-slate-400 font-medium">Sincronizando grilla</p>
             </div>
           </div>
         )}
@@ -464,7 +405,6 @@ export default function DataGrid({
                   <th className="py-2.5 px-2 text-center border-r border-b border-sky-500/30 font-extrabold uppercase tracking-wider text-xs bg-sky-500/15 text-sky-400" colSpan={7}>Compresión Triaxial</th>
                 )}
 
-                <th className="py-2.5 px-2 text-center border-r border-b border-navy-800 font-extrabold uppercase tracking-wider text-xs bg-navy-900 text-slate-400" colSpan={1} rowSpan={2}>Validación QA/QC</th>
 
                 <th style={{ width: colStyles.observacion }} className="py-2.5 px-2 text-center border-r border-b border-navy-800 font-extrabold uppercase tracking-wider text-xs bg-navy-900 text-slate-400 relative select-none" colSpan={1} rowSpan={2}>
                   Observación
@@ -557,7 +497,7 @@ export default function DataGrid({
 
 
                     {/* Sondaje Sticky Left */}
-                    <td className={`p-0 sticky left-[80px] bg-navy-950 z-10 ${getCellBorderClass(rec.idd, 'sondaje')}`}>
+                    <td className="p-0 sticky left-[80px] bg-navy-950 z-10 border border-navy-800">
                       <input
                         id={`cell-${rec.idd}-sondaje`}
                         type="text"
@@ -573,7 +513,7 @@ export default function DataGrid({
                     </td>
 
                     {/* Código de muestra Sticky Left */}
-                    <td className={`p-0 sticky left-[210px] bg-navy-950 z-10 ${getCellBorderClass(rec.idd, 'codigo_muestra')}`}>
+                    <td className="p-0 sticky left-[210px] bg-navy-950 z-10 border border-navy-800">
                       <input
                         id={`cell-${rec.idd}-codigo_muestra`}
                         type="text"
@@ -591,7 +531,7 @@ export default function DataGrid({
                     {/* Columnas fijadas de datos comunes: Ocultadas dinámicamente si no es la vista del maestro */}
                     {isMasterView && (
                       <>
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'laboratorio')}`} style={{ width: colStyles.laboratorio }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.laboratorio }}>
                           <input
                             id={`cell-${rec.idd}-laboratorio`}
                             type="text"
@@ -602,7 +542,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'dia')}`} style={{ width: colStyles.dia }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.dia }}>
                           <input
                             id={`cell-${rec.idd}-dia`}
                             type="text"
@@ -622,7 +562,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'mes')}`} style={{ width: colStyles.mes }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.mes }}>
                           <select
                             id={`cell-${rec.idd}-mes`}
                             value={rec.mes || ''}
@@ -636,7 +576,7 @@ export default function DataGrid({
                           </select>
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'anio')}`} style={{ width: colStyles.anio }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.anio }}>
                           <input
                             id={`cell-${rec.idd}-anio`}
                             type="text"
@@ -656,7 +596,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'proyecto')}`} style={{ width: colStyles.proyecto }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.proyecto }}>
                           <select
                             id={`cell-${rec.idd}-proyecto`}
                             value={rec.proyecto || ''}
@@ -670,7 +610,7 @@ export default function DataGrid({
                           </select>
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'desde')}`} style={{ width: colStyles.desde }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.desde }}>
                           <input
                             id={`cell-${rec.idd}-desde`}
                             type="text"
@@ -682,7 +622,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'hasta')}`} style={{ width: colStyles.hasta }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.hasta }}>
                           <input
                             id={`cell-${rec.idd}-hasta`}
                             type="text"
@@ -694,7 +634,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'longitud_muestra')}`} style={{ width: colStyles.longitud_muestra }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.longitud_muestra }}>
                           <input
                             id={`cell-${rec.idd}-longitud_muestra`}
                             type="text"
@@ -705,7 +645,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'este')}`} style={{ width: colStyles.este }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.este }}>
                           <input
                             id={`cell-${rec.idd}-este`}
                             type="text"
@@ -717,7 +657,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'norte')}`} style={{ width: colStyles.norte }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.norte }}>
                           <input
                             id={`cell-${rec.idd}-norte`}
                             type="text"
@@ -728,7 +668,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'elevacion')}`} style={{ width: colStyles.elevacion }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.elevacion }}>
                           <input
                             id={`cell-${rec.idd}-elevacion`}
                             type="text"
@@ -739,7 +679,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'sectores')}`} style={{ width: colStyles.sectores }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.sectores }}>
                           <input
                             id={`cell-${rec.idd}-sectores`}
                             type="text"
@@ -750,7 +690,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'lito1')}`} style={{ width: colStyles.lito1 }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.lito1 }}>
                           <input
                             id={`cell-${rec.idd}-lito1`}
                             type="text"
@@ -761,7 +701,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'lito2')}`} style={{ width: colStyles.lito2 }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.lito2 }}>
                           <input
                             id={`cell-${rec.idd}-lito2`}
                             type="text"
@@ -772,7 +712,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 ${getCellBorderClass(rec.idd, 'lito3')}`} style={{ width: colStyles.lito3 }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.lito3 }}>
                           <input
                             id={`cell-${rec.idd}-lito3`}
                             type="text"
@@ -783,7 +723,7 @@ export default function DataGrid({
                           />
                         </td>
 
-                        <td className={`p-0 border-r border-b border-navy-800 ${getCellBorderClass(rec.idd, 'tipo_ensayo')}`} style={{ width: colStyles.tipo_ensayo }}>
+                        <td className="p-0 border border-navy-800" style={{ width: colStyles.tipo_ensayo }}>
                           <select
                             id={`cell-${rec.idd}-tipo_ensayo`}
                             value={rec.tipo_ensayo || ''}
@@ -802,10 +742,9 @@ export default function DataGrid({
                     {/* Columnas dinámicas centrales restantes */}
                     {colsToRender.map((col) => {
                       const val = rec[col.dbName] !== undefined && rec[col.dbName] !== null ? rec[col.dbName] : '';
-                      const cellBorder = getCellBorderClass(rec.idd, col.dbName);
 
                       return (
-                        <td key={col.index} className={`p-0 border-r border-b border-navy-800 ${cellBorder}`} style={{ width: colStyles[col.dbName] }}>
+                        <td key={col.index} className="p-0 border border-navy-800" style={{ width: colStyles[col.dbName] }}>
                           {col.validation && col.validation.options ? (
                             isInputDisabled ? (
                               <input
@@ -868,13 +807,8 @@ export default function DataGrid({
                       );
                     })}
 
-                    {/* Validación QA/QC */}
-                    <td className="p-2 border-r border-b border-navy-800 text-center">
-                      {getQaqcValidationBadge(rec.idd, rec)}
-                    </td>
-
                     {/* Observación */}
-                    <td className={`p-0 ${getCellBorderClass(rec.idd, 'observacion')}`} style={{ width: colStyles.observacion }}>
+                    <td className="p-0 border border-navy-800" style={{ width: colStyles.observacion }}>
                       <input
                         id={`cell-${rec.idd}-observacion`}
                         type="text"
@@ -891,7 +825,7 @@ export default function DataGrid({
 
                     {/* Campaña de Perforación */}
                     {isMasterView && (
-                      <td className={`p-0 ${getCellBorderClass(rec.idd, 'campana')}`} style={{ width: colStyles.campana }}>
+                      <td className="p-0 border border-navy-800" style={{ width: colStyles.campana }}>
                         <input
                           id={`cell-${rec.idd}-campana`}
                           type="text"
@@ -905,7 +839,7 @@ export default function DataGrid({
 
                     {/* Propiedades Físicas */}
                     {hasPropFisicasGroup && (
-                      <td className={`p-0 sticky right-32 bg-navy-950 z-10 ${getCellBorderClass(rec.idd, 'prop_peso_unitario_geometrico')}`} style={{ width: colStyles.prop_peso_unitario_geometrico }}>
+                      <td className="p-0 sticky right-32 bg-navy-950 z-10 border border-navy-800" style={{ width: colStyles.prop_peso_unitario_geometrico }}>
                         <input
                           id={`cell-${rec.idd}-prop_peso_unitario_geometrico`}
                           type="text"

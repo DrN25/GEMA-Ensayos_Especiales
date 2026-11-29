@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   Database,
   ClipboardPlus,
+  ClipboardCheck,
   FileText,
   FileSpreadsheet,
   ListFilter,
@@ -79,16 +80,13 @@ export default function Sidebar({
     },
     {
       category: 'CONTROL DE CALIDAD',
-      items: [{ id: 'revision_excel', label: 'Revisión de Excel', icon: FileSpreadsheet }]
+      items: [
+        { id: 'auditoria_ensayos', label: 'Revisión de Ensayos', icon: ClipboardCheck },
+        { id: 'revision_excel', label: 'Revisión de Excel', icon: FileSpreadsheet }
+      ]
     },
     ...(canManageUsers ? [{ category: 'ADMINISTRACIÓN', items: [{ id: 'usuarios', label: 'Gestión de usuarios', icon: Users }] }] : []),
     /*
-    {
-      category: 'CONTROL DE CALIDAD',
-      items: [
-        { id: 'auditoria', label: 'Auditoría QA/QC Masiva', icon: ShieldCheck }
-      ]
-    },
     {
       category: 'INFORMES',
       items: [

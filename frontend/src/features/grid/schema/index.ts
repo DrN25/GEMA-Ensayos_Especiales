@@ -41,8 +41,8 @@ export function getSchemaColumnsForModule(
     if (moduleName === 'triaxial' && col.group === 'Compresión Triaxial') return true;
     if (moduleName === 'propiedades' && col.group === 'Propiedades Físicas') return true;
 
-    // 4. Validación QA/QC y Observación general al final (igual que v1)
-    if (col.id === 'qaqc_validacion' || col.id === 'observacion') return true;
+    // 4. Observación general al final (igual que v1)
+    if (col.id === 'observacion') return true;
 
     return false;
   }).map(col => {

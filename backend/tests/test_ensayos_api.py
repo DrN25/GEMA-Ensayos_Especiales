@@ -88,10 +88,9 @@ def test_legacy_aliases(client):
 
     client.delete("/api/ensayos/999902")
 
-def test_auditoria_history(client):
-    res = client.get("/api/auditoria/history")
-    assert res.status_code == 200
-    assert "history" in res.json()
+def test_legacy_audit_routes_are_retired(client):
+    assert client.get("/api/auditoria/history").status_code == 404
+    assert client.post("/api/auditoria/importar-excel-bulk").status_code == 404
 
 def test_ensayos_stats(client):
     res = client.get("/api/ensayos/stats")

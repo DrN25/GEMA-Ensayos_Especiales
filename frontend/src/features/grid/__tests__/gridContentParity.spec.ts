@@ -14,15 +14,15 @@ describe('Test de Contenido y Paridad de Datos (20 filas x Todas las columnas)',
   describe('Módulo: Registro Maestro', () => {
     const columns = getGridColumnsForModule('registro_maestro');
 
-    it('debe contener todas las 50 columnas del módulo maestro', () => {
-      expect(columns.length).toBe(50);
+    it('debe contener todas las 49 columnas del módulo maestro', () => {
+      expect(columns.length).toBe(49);
     });
 
     it('debe verificar para 20 filas que cada celda coincida exactamente con la clave de su registro', () => {
       const testRows = realData.slice(0, 20);
 
       // Columnas a verificar con su accessorKey correspondiente
-      const dataCols = columns.filter(c => c.id !== 'acciones_col' && c.id !== 'qaqc_validacion');
+      const dataCols = columns.filter(c => c.id !== 'acciones_col');
 
       for (let rIdx = 0; rIdx < testRows.length; rIdx++) {
         const record = testRows[rIdx];
@@ -120,7 +120,7 @@ describe('Test de Contenido y Paridad de Datos (20 filas x Todas las columnas)',
       expect(ucsColIds).toContain('ucs_rotura');
 
       // Debe incluir Validación y Observación
-      expect(ucsColIds).toContain('qaqc_validacion');
+      expect(ucsColIds).not.toContain('qaqc_validacion');
       expect(ucsColIds).toContain('observacion');
 
       // NO debe incluir columnas de otros ensayos ni campaña/acciones de maestro
@@ -134,7 +134,7 @@ describe('Test de Contenido y Paridad de Datos (20 filas x Todas las columnas)',
 
     it('debe verificar para 20 filas que cada celda de UCS coincida con la clave del registro', () => {
       const testRows = realData.slice(0, 20);
-      const dataCols = ucsColumns.filter(c => c.id !== 'qaqc_validacion' && c.id !== 'acciones_col');
+      const dataCols = ucsColumns.filter(c => c.id !== 'acciones_col');
 
       for (let rIdx = 0; rIdx < testRows.length; rIdx++) {
         const record = testRows[rIdx];

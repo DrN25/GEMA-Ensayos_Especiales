@@ -81,46 +81,11 @@ async function runModalsE2E(browserType, browserName) {
   await page.waitForSelector('[data-testid="cell-0-sondaje"]');
 
   // =========================================================================
-  // PRUEBA 1: MODAL DE BLOQUEO DE GUARDADO CON "IR A CELDA"
-  // =========================================================================
-  console.log(`[${browserName}] 1. Probando Modal de Bloqueo de Guardado...`);
-  
-  // Detonar el modal de bloqueo con un error crítico simulado en IDD 15 (sondaje)
-  await page.evaluate(() => {
-    const alerts = [
-      {
-        idd: 15,
-        field: 'sondaje',
-        type: 'CRÍTICO',
-        message: 'El código de Sondaje es obligatorio y no puede quedar vacío.',
-        tab: 'registro_maestro',
-        value: ''
-      }
-    ];
-    window.__testTriggerSaveBlocking(alerts);
-  });
-
-  // Verificar que el modal se renderizó buscando el contenedor del modal
-  await page.waitForSelector('h3:has-text("Guardado Bloqueado por QA/QC")');
-  const modalLocator = page.locator('div.fixed.inset-0:has(h3:has-text("Guardado Bloqueado por QA/QC"))');
-  const modalText = await modalLocator.textContent();
-
-  if (!modalText.includes('Fila IDD 15') || !modalText.includes('sondaje')) {
-    throw new Error(`[${browserName}] Modal de bloqueo no muestra la fila o el campo correcto. Texto encontrado: ${modalText}`);
+  // El Registro Maestro abre directamente su grilla, sin controles del auditor anterior.
+  if (await page.getByRole('button', { name: 'Validar QA/QC' }).count() ||
+      await page.getByRole('columnheader', { name: 'Validación QA/QC' }).count()) {
+    throw new Error(`[${browserName}] La grilla todavía muestra controles de QA/QC retirados.`);
   }
-  console.log(`[${browserName}] Modal de bloqueo visible con alerta de IDD 15 (sondaje).`);
-
-  // Hacer clic en "Ir a Celda" dentro del modal
-  const irACeldaBtn = modalLocator.locator('button:has-text("Ir a Celda")');
-  await irACeldaBtn.click();
-  await page.waitForTimeout(400);
-
-  // Verificar que el modal se cerró
-  const modalCount = await page.locator('h3:has-text("Guardado Bloqueado por QA/QC")').count();
-  if (modalCount !== 0) {
-    throw new Error(`[${browserName}] El modal de bloqueo no se cerró tras hacer clic en 'Ir a Celda'.`);
-  }
-  console.log(`[${browserName}] Modal de bloqueo cerrado exitosamente tras clic en 'Ir a Celda'.`);
 
   // =========================================================================
   // PRUEBA 2: MODAL DE COLISIÓN DE IDD CON DESCARGA CSV

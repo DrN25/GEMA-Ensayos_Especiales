@@ -22,12 +22,12 @@ describe('Bloque 3: Cabecera de 2 niveles, Sticky y Resize', () => {
 
       if (groupName === 'Identificación de Muestra') {
         expect(colSpan).toBe(3); // idd, sondaje, codigo_muestra
-      } else if (groupName === 'Validación y Cierre') {
-        expect(colSpan).toBe(3); // qaqc_validacion, observacion, campana
+      } else if (groupName === 'Cierre') {
+        expect(colSpan).toBe(2); // observacion, campana
       }
     }
 
-    expect(totalColSpan).toBe(50);
+    expect(totalColSpan).toBe(49);
   });
 
   it('2. Debe calcular colSpan exacto en módulo filtrado (UCS)', () => {
@@ -44,7 +44,7 @@ describe('Bloque 3: Cabecera de 2 niveles, Sticky y Resize', () => {
       totalColSpan += groupCols.length;
     }
 
-    expect(totalColSpan).toBe(10);
+    expect(totalColSpan).toBe(9);
     expect(groupsMap.get('Identificación de Muestra')?.length).toBe(3);
     expect(groupsMap.get('Ensayo UCS')?.length).toBe(5);
   });

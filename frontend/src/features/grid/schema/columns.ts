@@ -23,8 +23,8 @@ export const TIPO_ENSAYO_OPTIONS = [
 ];
 
 /**
- * Catálogo Single Source of Truth (SSOT) de todas las 50 columnas del sistema:
- * 48 columnas geomecánicas + 2 columnas de interfaz en grid (qaqc_validacion y acciones_col).
+ * Catálogo Single Source of Truth (SSOT) de las 49 columnas de la grilla:
+ * 48 columnas geomecánicas y la columna de acciones.
  *
  * NOTA DE DECISIÓN DE RANGOS: Se adoptan los valores de columnsConfig.ts como fuente por defecto:
  * - corte_area: min: 1.0 (en vez de 0.1)
@@ -683,24 +683,13 @@ export const COLUMNS_SCHEMA: ColumnSchema[] = [
   }),
 
   // =========================================================================
-  // GRUPO 8: Validación y Cierre
+  // GRUPO 8: Cierre
   // =========================================================================
-  calculatedColumn({
-    id: 'qaqc_validacion',
-    header: 'Validación QA/QC',
-    excelName: 'Validación QA/QC',
-    group: 'Validación y Cierre',
-    module: 'common',
-    defaultWidth: 125,
-    minWidth: 100,
-    maxWidth: 160,
-    hint: 'Estado de validación geomecánica QA/QC'
-  }),
   textColumn({
     id: 'observacion',
     header: 'Observación',
     excelName: 'Observación',
-    group: 'Validación y Cierre',
+    group: 'Cierre',
     module: 'common',
     defaultWidth: 160,
     minWidth: 100,
@@ -710,7 +699,7 @@ export const COLUMNS_SCHEMA: ColumnSchema[] = [
     id: 'campana',
     header: 'Campaña',
     excelName: 'Campaña de Perforación',
-    group: 'Validación y Cierre',
+    group: 'Cierre',
     module: 'common',
     defaultWidth: 130,
     minWidth: 80,

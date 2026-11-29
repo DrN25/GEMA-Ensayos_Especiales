@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { API_BASE, useAuth } from './auth/AuthContext';
+import { useState, useEffect } from 'react';
+import { API_BASE, responseError, useAuth } from './auth/AuthContext';
 import UsersPage from './auth/UsersPage';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
@@ -9,21 +9,17 @@ import GeotechPage from './components/GeotechPage';
 import RegistroEnsayosPage from './components/RegistroEnsayosPage';
 import ProyectosPage from './components/ProyectosPage';
 import Reportes from './components/Reportes';
+import AssayAudit from './features/assayAudit/AssayAudit';
 import ExcelReview from './features/revisionExcel/ExcelReview';
-import ValidationPanel from './components/ValidationPanel';
 import NotificationItem from './components/NotificationItem';
 import ExcelImportModal from './components/ExcelImportModal';
 import ExcelExportModal from './components/ExcelExportModal';
 import CatalogsModal from './components/CatalogsModal';
-import BulkAuditor from './features/auditor/BulkAuditor';
-import { SaveBlockingModal } from './components/SaveBlockingModal';
 import { IdCollisionModal } from './components/IdCollisionModal';
 import { DiscardModal } from './components/DiscardModal';
 import { ConflictModal } from './components/ConflictModal';
-import { SAVE_BLOCKING_POLICY, evaluateSaveBlocking } from './config/savePolicy';
 import { resolveIdCollisions, type IdCollision } from './utils/idCollisionResolver';
 
-import { validateAllRecords, type QAQCAlert } from './utils/qaqcValidator';
 import { getColumnsForModule } from './utils/columnsConfig';
 import { getStoredDarkMode, persistTheme } from './utils/theme';
 import { getGridVersion } from './features/grid/flags';
@@ -54,7 +50,6 @@ export default function App() {
   const isV2 = getGridVersion() === 'v2';
   const gridDirtyCount = useGridStore(s => s.dirtyRowIds.size);
   const gridDeletedCount = useGridStore(s => s.deletedRowIds.size);
-  const gridDataVersion = useGridStore(s => s.dataVersion);
   const [records, setRecords] = useState<Record<string, any>[]>([]);
   const [lastSavedRecords, setLastSavedRecords] = useState<Record<string, any>[]>([]);
 
@@ -82,13 +77,7 @@ export default function App() {
   // Modal interactivo de proyectos no registrados al importar
   const [unrecognizedProjectModal, setUnrecognizedProjectModal] = useState<{ isOpen: boolean, tempRecords: any[], value: string } | null>(null);
 
-  // Modales de colisiones de IDD y bloqueo de guardado configurable
-  const [saveBlockingModalData, setSaveBlockingModalData] = useState<{
-    isOpen: boolean;
-    alerts: QAQCAlert[];
-    summaryMessage: string;
-  } | null>(null);
-
+  // Modal de colisiones de IDD
   const [idCollisionModalData, setIdCollisionModalData] = useState<{
     isOpen: boolean;
     collisions: IdCollision[];
@@ -109,13 +98,6 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState<'synced' | 'unsaved' | 'error' | 'saving'>('synced');
   const [proyectosSaveStatus, setProyectosSaveStatus] = useState<'synced' | 'unsaved' | 'error' | 'saving'>('synced');
   const [dbInfo, setDbInfo] = useState<{ db_type: string; is_local_fallback: boolean; server?: string } | null>(null);
-
-  const qaqcAlerts = useMemo(() => {
-    if (isV2) {
-      return useGridStore.getState().getQaqcAlerts();
-    }
-    return validateAllRecords(records);
-  }, [records, isV2, gridDataVersion]);
 
   // --- 2. EFECTOS GLOBALES Y CONFIGURACIONES ---
   useEffect(() => {
@@ -372,13 +354,6 @@ export default function App() {
   // Ganchos de prueba E2E para invocación determinística de modales
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      (window as any).__testTriggerSaveBlocking = (alerts: any[]) => {
-        setSaveBlockingModalData({
-          isOpen: true,
-          alerts,
-          summaryMessage: `Guardado Bloqueado: ${alerts.length} error(es) crítico(s) detectado(s).`
-        });
-      };
       (window as any).__testTriggerCollisionModal = (collisions: any[], pendingRecords: any[]) => {
         setIdCollisionModalData({
           isOpen: true,
@@ -636,17 +611,6 @@ export default function App() {
   };
 
   const handleSaveAll = async () => {
-    const dirtyIds = isV2 ? useGridStore.getState().dirtyRowIds : new Set(records.map(r => Number(r.idd)));
-    const blockEval = evaluateSaveBlocking(SAVE_BLOCKING_POLICY, qaqcAlerts, dirtyIds);
-    if (blockEval.isBlocked) {
-      setSaveBlockingModalData({
-        isOpen: true,
-        alerts: blockEval.blockingAlerts,
-        summaryMessage: blockEval.summaryMessage
-      });
-      triggerNotification("Guardado Bloqueado", blockEval.summaryMessage, "error");
-      return;
-    }
     setSaveStatus('saving');
     setIsFetchingEnsayos(true);
     try {
@@ -700,7 +664,7 @@ export default function App() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(chunk)
             });
-            if (!res.ok) throw new Error("Fallo en sincronización por lote");
+            if (!res.ok) throw await responseError(res, 'No se pudo guardar el lote.');
           }
         }
         useGridStore.getState().clearDirty();
@@ -718,7 +682,7 @@ export default function App() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(chunk)
           });
-          if (!res.ok) throw new Error("Fallo en sincronización por lote");
+          if (!res.ok) throw await responseError(res, 'No se pudo guardar el lote.');
         }
 
         safeSaveLocalStorage(recordsCacheKey, records);
@@ -729,7 +693,7 @@ export default function App() {
       }
 
       await loadEnsayos(1, pageSize, searchQuery, currentTab);
-    } catch {
+    } catch (error) {
       if (isV2) {
         const allRecords = useGridStore.getState().getAllRecords();
         safeSaveLocalStorage(recordsCacheKey, allRecords);
@@ -738,17 +702,13 @@ export default function App() {
         setLastSavedRecords(JSON.parse(JSON.stringify(records)));
       }
       setSaveStatus('error');
-      triggerNotification("Guardado Fallido", "Sincronización fallida con SQL Server.", "warning");
+      triggerNotification("Guardado Fallido", error instanceof Error ? error.message : 'Sincronización fallida con SQL Server.', "warning");
     } finally {
       setIsFetchingEnsayos(false);
     }
   };
 
   const handleSaveSpecific = async (tabKey: string) => {
-    if (qaqcAlerts.some(a => a.tab === tabKey && a.type === 'CRÍTICO')) {
-      triggerNotification("Bloqueado", `No se puede guardar porque existen alertas críticas de QA/QC en el módulo ${tabKey.replace('_', ' ').toUpperCase()}.`, "error");
-      return;
-    }
     setSaveStatus('saving');
 
     const moduleCols = getColumnsForModule(tabKey);
@@ -757,6 +717,7 @@ export default function App() {
     const recordsToSend = lastSavedRecords.map((lastRec) => {
       const currentRec = records.find(r => r.idd === lastRec.idd);
       if (!currentRec) return lastRec;
+      if (currentRec._source === 'excel') return currentRec;
 
       const mergedRec = { ...lastRec };
       moduleCols.forEach(col => {
@@ -767,6 +728,7 @@ export default function App() {
 
     const newRecords = records.filter(r => !lastSavedRecords.some(lr => lr.idd === r.idd));
     const newRecordsCleaned = newRecords.map(r => {
+      if (r._source === 'excel') return r;
       const cleaned: Record<string, any> = { idd: r.idd };
       moduleCols.forEach(col => {
         cleaned[col.dbName] = r[col.dbName];
@@ -801,7 +763,7 @@ export default function App() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(chunk)
             });
-            if (!res.ok) throw new Error("Fallo en sincronización por lote");
+            if (!res.ok) throw await responseError(res, 'No se pudo guardar el lote.');
           }
         }
         useGridStore.getState().clearDirty();
@@ -829,12 +791,12 @@ export default function App() {
           setSaveStatus('synced');
           triggerNotification("Guardado Segmentado", `Los cambios del módulo ${tabKey.replace('_', ' ').toUpperCase()} se han sincronizado correctamente.`, "success");
         } else {
-          throw new Error();
+          throw await responseError(res, 'No se pudo guardar el lote.');
         }
       }
-    } catch {
+    } catch (error) {
       setSaveStatus('error');
-      triggerNotification("Error de Conexión", `Sincronización fallida. Los cambios del módulo ${tabKey.replace('_', ' ').toUpperCase()} se mantendrán de forma local.`, "warning");
+      triggerNotification("Guardado Fallido", error instanceof Error ? error.message : 'Sincronización fallida con SQL Server.', "warning");
     }
   };
 
@@ -873,7 +835,7 @@ export default function App() {
   };
 
   const checkModuleModified = (tabKey: string): boolean => {
-    if (tabKey === 'dashboard' || tabKey === 'reportes' || tabKey === 'revision_excel') return false;
+    if (tabKey === 'dashboard' || tabKey === 'reportes' || tabKey === 'revision_excel' || tabKey === 'auditoria_ensayos') return false;
 
     if (isV2) {
       const { dirtyRowIds, deletedRowIds, recordsById, originalRecordsById } = useGridStore.getState();
@@ -916,19 +878,6 @@ export default function App() {
     return false;
   };
 
-  const qaqcAlertsCount = useMemo(() => {
-    return qaqcAlerts.length;
-  }, [qaqcAlerts]);
-
-  const hasSavingBlockingAlerts = useMemo(() => {
-    if (isV2) {
-      const dirtyIds = useGridStore.getState().dirtyRowIds;
-      if (dirtyIds.size === 0) return false;
-      return qaqcAlerts.some(a => dirtyIds.has(a.idd) && a.type === 'CRÍTICO');
-    }
-    return qaqcAlerts.some(a => a.type === 'CRÍTICO');
-  }, [qaqcAlerts, isV2, gridDirtyCount]);
-
   return (
     <div className="flex h-screen overflow-hidden bg-navy-950 text-slate-100 font-sans">
       {/* 1. SIDEBAR */}
@@ -963,7 +912,6 @@ export default function App() {
           saveStatus={currentTab === 'proyectos' ? proyectosSaveStatus : saveStatus}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-          hasAlerts={hasSavingBlockingAlerts}
           checkModuleModified={checkModuleModified}
         />
 
@@ -989,7 +937,6 @@ export default function App() {
           {currentTab === 'distribucion' && (
             <DistribucionModulos
               records={records}
-              qaqcAlerts={qaqcAlerts}
               onNavigateTab={navigateToTab}
               apiBase={API_BASE}
             />
@@ -1000,10 +947,8 @@ export default function App() {
               moduleName={currentTab}
               records={records}
               setRecords={setRecords}
-              qaqcAlerts={qaqcAlerts}
               onOpenImport={() => setIsImportModalOpen(true)}
               onOpenExport={() => setIsExportModalOpen(true)}
-              onValidate={handleSaveAll}
               highlightedCell={highlightedCell}
               clearHighlight={() => setHighlightedCell(null)}
               onFocusField={handleFocusField}
@@ -1031,15 +976,8 @@ export default function App() {
               onSearchServer={(q) => {
                 setSearchQuery(q);
                 setPage(1);
-                loadEnsayos(1, pageSize, q, currentTab);
+                if (!hasUnsavedImport) loadEnsayos(1, pageSize, q, currentTab);
               }}
-            />
-          )}
-
-          {currentTab === 'auditoria' && (
-            <BulkAuditor
-              apiBase={API_BASE}
-              onAuditSynced={() => loadEnsayos(page, pageSize, searchQuery, currentTab)}
             />
           )}
 
@@ -1056,15 +994,8 @@ export default function App() {
 
           {currentTab === 'reportes' && <Reportes />}
           {currentTab === 'revision_excel' && <ExcelReview />}
+          {currentTab === 'auditoria_ensayos' && <AssayAudit />}
         </main>
-
-        {/* 3. ALERTA QA/QC FLOATING CHATBOT PANEL */}
-        {qaqcAlertsCount > 0 && (
-          <ValidationPanel
-            alerts={qaqcAlerts}
-            onFocusField={handleFocusField}
-          />
-        )}
       </div>
 
       {/* 4. COMPONENTE DE NOTIFICACIÓN EMERGENTE */}
@@ -1126,11 +1057,6 @@ export default function App() {
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onImport={handleImportExcel}
-        apiBase={API_BASE}
-        onDirectSaveComplete={() => {
-          loadEnsayos(1, pageSize, searchQuery, currentTab);
-          triggerNotification("Sincronización Masiva", "Planilla guardada directamente en la base de datos.", "success");
-        }}
       />
 
       <ExcelExportModal
@@ -1143,14 +1069,6 @@ export default function App() {
       <CatalogsModal
         isOpen={isCatalogModalOpen}
         onClose={() => setIsCatalogModalOpen(false)}
-      />
-
-      <SaveBlockingModal
-        isOpen={!!saveBlockingModalData?.isOpen}
-        onClose={() => setSaveBlockingModalData(null)}
-        blockingAlerts={saveBlockingModalData?.alerts || []}
-        summaryMessage={saveBlockingModalData?.summaryMessage || ''}
-        onNavigateToCell={handleFocusField}
       />
 
       <IdCollisionModal

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { embedReportPhotos, optimizePhoto, uploadReportPhoto, photoPairError, previewPhotoDimensions } from '../reportPhotos';
+import { MAX_PHOTO_BYTES, embedReportPhotos, optimizePhoto, uploadReportPhoto, photoPairError, previewPhotoDimensions } from '../reportPhotos';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -19,21 +19,48 @@ describe('Photographs for UCS reports', () => {
     await expect(optimizePhoto({ size: 10 * 1024 * 1024 + 1 } as File)).rejects.toThrow('10 MiB');
   });
 
-  it('resizes without distortion, paints white and releases decoded pixels', async () => {
+  it.each([
+    [3200, 1600, 2560, 1280],
+    [800, 1200, 800, 1200],
+  ])('preserves proportions and detail for a %i × %i source, paints white and releases pixels', async (width, height, expectedWidth, expectedHeight) => {
     const close = vi.fn();
     const drawImage = vi.fn();
     const context = { fillStyle: '', fillRect: vi.fn(), drawImage };
     const canvas = { width: 0, height: 0, getContext: () => context,
-      toBlob: (callback: (b: Blob) => void) => callback(new Blob(['optimized'], { type: 'image/jpeg' })) };
-    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 3200, height: 1600, close }));
+      toBlob: vi.fn((callback: (b: Blob) => void) => callback(new Blob(['optimized'], { type: 'image/jpeg' }))) };
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width, height, close }));
     vi.stubGlobal('document', { createElement: () => canvas });
     const photo = await optimizePhoto(new File([new Uint8Array([255,216,255,217])], 'camera.jpg'));
-    expect([photo.width,photo.height]).toEqual([1600,800]);
+    expect([photo.width, photo.height]).toEqual([expectedWidth, expectedHeight]);
     expect(photo.blob.type).toBe('image/jpeg');
     expect(context.fillStyle).toBe('#ffffff');
-    expect(drawImage).toHaveBeenCalledWith(expect.anything(),0,0,1600,800);
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, expectedWidth, expectedHeight);
+    expect(canvas.toBlob).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 'image/jpeg', 0.96);
     expect(close).toHaveBeenCalledOnce();
     expect([canvas.width,canvas.height]).toEqual([0,0]);
+  });
+
+  it.each([
+    [1, 2560, [0.96, 0.93]],
+    [4, 2048, [0.96, 0.93, 0.9, 0.86, 0.96]],
+  ] as const)('respects the byte limit after %i oversized encodes', async (oversizedEncodes, expectedWidth, expectedQualities) => {
+    const close = vi.fn();
+    const drawImage = vi.fn();
+    const qualities: number[] = [];
+    const canvas = { width: 0, height: 0, getContext: () => ({ fillRect: vi.fn(), drawImage }),
+      toBlob(callback: (blob: Blob) => void, type: string, quality: number) {
+        qualities.push(quality);
+        const size = MAX_PHOTO_BYTES + Number(qualities.length <= oversizedEncodes);
+        callback(new Blob([new Uint8Array(size)], { type }));
+      },
+    };
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 3200, height: 1600, close }));
+    vi.stubGlobal('document', { createElement: () => canvas });
+    const photo = await optimizePhoto(new File([new Uint8Array([255, 216, 255, 217])], 'camera.jpg'));
+    expect(photo.blob.size).toBe(MAX_PHOTO_BYTES);
+    expect([photo.width, photo.height]).toEqual([expectedWidth, expectedWidth / 2]);
+    expect(qualities).toEqual(expectedQualities);
+    expect(drawImage).toHaveBeenCalledTimes(expectedWidth === 2560 ? 1 : 2);
   });
 
   it('sends an optimized photo only to the authenticated GEMA endpoint and reuses a successful retry', async () => {

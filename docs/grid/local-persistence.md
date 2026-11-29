@@ -46,10 +46,10 @@ export interface RowConflict {
 
 ### 2.2 Delta vs. Tabla Completa y Tamaño Medido
 
-La tabla `registro_maestro` contiene un catálogo extenso de registros con 50 columnas. Serializar la tabla completa en cada pulsación o edición provocaría bloqueos de hilo y consumo innecesario de almacenamiento.
+La tabla `registro_maestro` contiene un catálogo extenso de registros. Serializar la tabla completa en cada pulsación o edición provocaría bloqueos de hilo y consumo innecesario de almacenamiento.
 
 El delta registra únicamente los registros afectados y sus snapshots originales (`current` y `original`). Medición real:
-* Cada registro modificado almacena tanto el objeto `current` como `original` (50 columnas cada uno).
+* Cada registro modificado almacena tanto el objeto `current` como `original`.
 * El tamaño medido en formato JSON serializado es de aproximadamente **3.2 KB por fila modificada** (ej. ~32 KB para un conjunto de 10 filas editadas).
 
 ### 2.3 Ubicación en IndexedDB
@@ -171,9 +171,9 @@ Si `mergeServerRecordsWithDelta` detecta conflictos, se abre [`frontend/src/comp
 
 Ubicada en [`frontend/src/features/grid/gridStore.ts`](file:///c:/Users/DrN/UNSA/TRABAJO/GEMA/Ensayos_Especiales/Sistema/frontend/src/features/grid/gridStore.ts):
 
-1. **Reversión de Modificadas:** Itera sobre `originalRecordsById`. Para cada fila presente en `recordsById`, restablece los valores del snapshot original en memoria, recalcula campos derivados mediante `recalculateDerivedFields` y revalida reglas QA/QC con `validateRowCombined`.
-2. **Remoción de Insertadas:** Detecta los IDs en `rowIds` que no existen en `originalRecordsById` y los elimina de `recordsById`, `qaqcAlertsByRowId` y `rowIds`.
-3. **Restauración de Eliminadas:** Para cada ID en `deletedRowIds`, recupera el objeto desde `originalRecordsById`, lo inserta nuevamente en `recordsById` y `rowIds`, y actualiza sus alertas QA/QC.
+1. **Reversión de Modificadas:** Itera sobre `originalRecordsById`. Para cada fila presente en `recordsById`, restablece los valores del snapshot original en memoria, recalcula campos derivados mediante `recalculateDerivedFields`.
+2. **Remoción de Insertadas:** Detecta los IDs en `rowIds` que no existen en `originalRecordsById` y los elimina de `recordsById` y `rowIds`.
+3. **Restauración de Eliminadas:** Para cada ID en `deletedRowIds`, recupera el objeto desde `originalRecordsById`, lo inserta nuevamente en `recordsById` y `rowIds`.
 4. **Limpieza de Colecciones:** Ejecuta `dirtyRowIds.clear()` y `deletedRowIds.clear()`.
 5. **Limpieza de Persistencia:** Invoca `deltaManager.clear()`, eliminando `current_delta` de IndexedDB.
 6. **Incremento de Versión:** Incrementa `dataVersion` para forzar el re-render de la grilla virtualizada.
@@ -194,8 +194,6 @@ Al confirmar, se ejecuta `handleConfirmDiscard`, actualizando la UI de inmediato
 ### 6.1 Paginación y Filtros
 El store maneja los IDs de dirty tracking en memoria global (`Set<number>`). Al filtrar registros o cambiar el tamaño de página, los cambios en filas no visibles en la página actual no se pierden ni se duplican, pues `getPendingChangesCount()` consulta tanto el estado en memoria activa como las claves registradas en `pendingDelta`.
 
-### 6.2 Validaciones QA/QC Incrementales
-Al recuperar un delta o al descartar cambios, la revalidación no ejecuta `validateAllRecords` sobre las 9.818 filas. Corre exclusivamente sobre las filas afectadas (`validateRowCombined(row)`), actualizando de forma atómica el mapa `qaqcAlertsByRowId`.
 
 ### 6.3 Importación de Excel y "Vaciar BD"
 - **Importación:** Al cargar un archivo Excel (`handleImportExcel`), las filas resueltas ingresan a la grilla y marcan el estado en `unsaved` mediante `hasUnsavedImport = true`.

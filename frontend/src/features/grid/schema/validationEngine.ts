@@ -263,7 +263,7 @@ export function validateRow(
   for (let i = 0; i < columns.length; i++) {
     const col = columns[i];
     // Columnas de UI puras (acciones) no validan valor de datos
-    if (col.id === 'acciones_col' || col.id === 'qaqc_validacion') continue;
+    if (col.id === 'acciones_col') continue;
 
     const val = row[col.id];
     const alert = validateCell(val, row, col, context);

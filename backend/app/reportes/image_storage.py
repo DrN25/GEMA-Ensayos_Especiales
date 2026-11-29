@@ -12,7 +12,7 @@ import httpx
 from fastapi import HTTPException
 
 MAX_IMAGE_BYTES = 1024 * 1024
-MAX_IMAGE_SIDE = 1600
+MAX_IMAGE_SIDE = 2560
 BLOCK_SIZE = 64 * 1024
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 DRIVE_API = 'https://www.googleapis.com/drive/v3'
@@ -48,7 +48,7 @@ def jpeg_dimensions(data):
             width = int.from_bytes(data[pos+5:pos+7], 'big')
             if length >= 8 and 0 < width <= MAX_IMAGE_SIDE and 0 < height <= MAX_IMAGE_SIDE:
                 return width, height
-            raise HTTPException(422, 'La fotografía supera las dimensiones admitidas (1600 píxeles).')
+            raise HTTPException(422, f'La fotografía supera las dimensiones admitidas ({MAX_IMAGE_SIDE} píxeles).')
         if marker in (0xDA, 0xD9):
             break
         pos += length

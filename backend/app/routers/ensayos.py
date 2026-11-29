@@ -17,6 +17,7 @@ from app.core.rules import calculate_derived_fields, clamp_value, validate_recor
 from app.services.excel_exporter import export_ensayos_to_excel
 from app.services.sample_validation import validate_sample_interval
 from app.services.assay_registration import AssayRegistration, register_assay
+from app.services.assay_excel_import import imported_measurements, same_import_identity
 
 router = APIRouter(prefix="/api/ensayos", tags=["Ensayos Especiales"])
 
@@ -376,35 +377,32 @@ def batch_upsert_ensayos(
         # Procesar en lotes de 500 para respetar el límite de 2100 parámetros de SQL Server
         chunk_size = 500
         for i in range(0, len(payload), chunk_size):
-            chunk = payload[i:i + chunk_size]
-            chunk_idds = [int(r["idd"]) for r in chunk if r.get("idd") is not None]
-            
-            existing_map = {}
-            if chunk_idds:
-                existing_rows = db.query(models.RegistroMaestro).filter(models.RegistroMaestro.idd.in_(chunk_idds)).all()
-                existing_map = {row.idd: row for row in existing_rows}
+            prepared = []
+            for row_dict in payload[i:i + chunk_size]:
+                from_excel = row_dict.get("_source") == "excel"
+                if from_excel:
+                    cleaned = imported_measurements(row_dict)
+                else:
+                    try:
+                        idd = int(row_dict.get("idd"))
+                    except (ValueError, TypeError):
+                        continue
+                    cleaned = {col: clamp_value(col, row_dict[col]) for col in valid_cols if col in row_dict}
+                    cleaned["idd"] = idd
+                    cleaned = calculate_derived_fields(cleaned)
+                prepared.append((cleaned, from_excel))
+            if not prepared:
+                continue
 
-            for row_dict in chunk:
-                idd = row_dict.get("idd")
-                if idd is None:
-                    continue
-                try:
-                    idd = int(idd)
-                except (ValueError, TypeError):
-                    continue
-
-                cleaned = {}
-                for col in valid_cols:
-                    if col in row_dict:
-                        val = row_dict[col]
-                        val = clamp_value(col, val)
-                        cleaned[col] = val
-
-                cleaned["idd"] = idd
-                cleaned = calculate_derived_fields(cleaned)
-
+            chunk_idds = [values["idd"] for values, _ in prepared]
+            existing_rows = db.query(models.RegistroMaestro).filter(models.RegistroMaestro.idd.in_(chunk_idds)).all()
+            existing_map = {row.idd: row for row in existing_rows}
+            for cleaned, from_excel in prepared:
+                idd = cleaned["idd"]
                 if idd in existing_map:
                     existing_item = existing_map[idd]
+                    if from_excel and not same_import_identity(existing_item, cleaned):
+                        raise HTTPException(409, f"El IDD {idd} ya pertenece a otra muestra. Corrige el IDD en el Excel antes de volver a importar.")
                     for k, v in cleaned.items():
                         setattr(existing_item, k, v)
                 else:
@@ -418,6 +416,9 @@ def batch_upsert_ensayos(
 
         db.commit()
         return {"status": "success", "upserted_count": upserted_count}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Fallo en batch upsert de ensayos: {e}")

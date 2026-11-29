@@ -144,9 +144,9 @@ describe('ETAPA C: Capacidad de Pares Convertibles y Visibilidad por Módulo (vi
       expect(getSchemaColumnsForModule('propiedades').some(c => c.id === 'traccion_observaciones')).toBe(false);
     });
 
-    it('preserva exactamente 50 columnas en el registro maestro', () => {
+    it('preserva exactamente 49 columnas en el registro maestro', () => {
       const maestroCols = getSchemaColumnsForModule('registro_maestro');
-      expect(maestroCols.length).toBe(50);
+      expect(maestroCols.length).toBe(49);
     });
   });
 

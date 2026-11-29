@@ -1,4 +1,5 @@
 export const MAX_PHOTO_BYTES = 1024 * 1024;
+export const MAX_PHOTO_SIDE = 2560;
 export type PhotoPosition = 'antes' | 'despues';
 export type ReportPhoto = { blob: Blob; name: string; width: number; height: number; id?: string; uploadRequest?: string };
 export type ReportPhotos = Partial<Record<PhotoPosition, ReportPhoto>>;
@@ -22,16 +23,20 @@ export async function optimizePhoto(file: File): Promise<ReportPhoto> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const canvas = document.createElement('canvas');
   try {
-    for (const side of [1600, 1200, 960]) {
-      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const originalSide = Math.max(bitmap.width, bitmap.height);
+    const initialSide = Math.min(MAX_PHOTO_SIDE, originalSide);
+    const sides = [initialSide, ...[2048, 1600, 1200, 960].filter(side => side < initialSide)];
+    for (const side of sides) {
+      const scale = side / originalSide;
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       const context = canvas.getContext('2d');
       if (!context) throw new Error('No se pudo preparar la fotografía.');
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, canvas.width, canvas.height);
+      context.imageSmoothingQuality = 'high';
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.9, 0.82, 0.74]) {
+      for (const quality of [0.96, 0.93, 0.9, 0.86]) {
         const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
           value => value ? resolve(value) : reject(new Error('No se pudo optimizar la fotografía.')), 'image/jpeg', quality));
         if (blob.type !== 'image/jpeg') throw new Error('El navegador no pudo convertir la fotografía a JPEG.');

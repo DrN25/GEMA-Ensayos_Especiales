@@ -60,10 +60,10 @@ async function runBloque3Tests(browserType, browserName) {
     totalDomColSpan += g.colSpan;
   }
 
-  if (totalDomColSpan !== 50) {
-    throw new Error(`Error en colSpan total: se esperaban 50 columnas, pero la suma de colSpan es ${totalDomColSpan}`);
+  if (totalDomColSpan !== 49) {
+    throw new Error(`Error en colSpan total: se esperaban 49 columnas, pero la suma de colSpan es ${totalDomColSpan}`);
   }
-  console.log(`✅ TEST 1 PASÓ: Suma de colSpans coincide exactamente con 50 columnas.`);
+  console.log(`✅ TEST 1 PASÓ: Suma de colSpans coincide exactamente con 49 columnas.`);
 
   // -------------------------------------------------------------------------
   // TEST 2: Verificación de Sticky bajo Scroll Horizontal

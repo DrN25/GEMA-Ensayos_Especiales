@@ -79,7 +79,7 @@ def test_scoped_login_and_api_gate(account_client):
     mode = client.get("/api/auth/mode")
     assert mode.json() == {"login_required": True}
     assert mode.headers["cache-control"] == "no-store"
-    for path in ["/api/ensayos", "/api/proyectos", "/api/auditoria/history", "/api/uploads/test.xlsx", "/api/db-status"]:
+    for path in ["/api/ensayos", "/api/proyectos", "/api/uploads/test.xlsx", "/api/db-status"]:
         assert client.get(path).status_code == 401
     assert client.post("/api/records/bulk", json=[]).status_code == 401
     assert client.get("/api/health").status_code == 200
@@ -105,7 +105,7 @@ def test_guest_operational_access_keeps_account_and_sensitive_actions_protected(
     assert mode.headers["cache-control"] == "no-store"
     assert client.get("/api/config/columnas").status_code == 200
     assert client.post("/api/records/bulk", json=[]).status_code == 200
-    for path in ("/api/admin/usuarios", "/api/auth/me", "/api/auditoria/history", "/api/uploads/test.xlsx"):
+    for path in ("/api/admin/usuarios", "/api/auth/me", "/api/uploads/test.xlsx"):
         assert client.get(path).status_code == 401
     for path in ("/api/ensayos/clear-all", "/api/proyectos"):
         assert client.post(path, json=[]).status_code == 401

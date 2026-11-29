@@ -34,6 +34,21 @@ describe('Bloque 2: Store Normalizado O(1) de Grilla Virtualizada', () => {
     expect(state.activeCell).toEqual({ rowIdx: 0, colKey: 'sondaje' });
   });
 
+  it('mantiene pendientes y sin recalcular las mediciones de una importación al recargar la vista', () => {
+    const draft = { idd: 17, _source: 'excel', _excelRowNumber: 5, sondaje: 'DH', codigo_muestra: null,
+      desde: 1, hasta: 2, longitud_muestra: 0.98765, corte_esf_normal_kpa: 500, corte_esf_normal_mpa: 0.49995 };
+    useGridStore.getState().importRecords([draft]);
+    useGridStore.getState().setInitialRecords([draft]);
+    expect(useGridStore.getState().getDirtyRecords()).toEqual([draft]);
+    expect(useGridStore.getState().originalRecordsById.has(17)).toBe(false);
+
+    const saved = { idd: 17, sondaje: 'DH', codigo_muestra: null, desde: 1, hasta: 2, longitud_muestra: 0.98765,
+      corte_esf_normal_kpa: 500, corte_esf_normal_mpa: 0.49995 };
+    useGridStore.getState().setInitialRecords([saved], { originalRecords: [saved] });
+    expect(useGridStore.getState().getRowById(17)).toEqual(saved);
+    expect(useGridStore.getState().dirtyRowIds.size).toBe(0);
+  });
+
   it('debe insertar una fila debajo del índice indicado de forma normalizada', () => {
     const sample = [
       { idd: 10, sondaje: 'SOND-10', laboratorio: 'LAB-A' },

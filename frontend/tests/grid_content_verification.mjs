@@ -82,7 +82,7 @@ function formatExpected(val, colId) {
   let errors = [];
   const testRows = 20;
 
-  // Verificación por bloques de scroll horizontal para cubrir las 50 columnas
+  // Verificación por bloques de scroll horizontal para cubrir las 49 columnas
   const scrollPositions = [0, 800, 1600, 2400, 3200, 4000];
 
   for (const scrollX of scrollPositions) {

@@ -7,16 +7,12 @@ import {
   Scissors,
   Compass,
   Layers,
-  ShieldCheck,
-  Check,
   ChevronRight,
   Database
 } from 'lucide-react';
-import { type QAQCAlert } from '../utils/qaqcValidator';
 
 interface DistribucionModulosProps {
   records: Record<string, any>[];
-  qaqcAlerts: QAQCAlert[];
   onNavigateTab: (tabName: string) => void;
   apiBase?: string;
 }
@@ -35,7 +31,6 @@ interface StatsData {
 
 export default function DistribucionModulos({
   records,
-  qaqcAlerts,
   onNavigateTab,
   apiBase = ''
 }: DistribucionModulosProps) {
@@ -135,14 +130,13 @@ export default function DistribucionModulos({
         </h2>
         <p className="text-xs text-slate-400 mt-1 font-semibold leading-relaxed">
           Segmentación automática de la base de datos desnormalizada ({totalGlobal.toLocaleString()} registros totales
-          analizados). Seleccione un módulo para abrir la vista de edición o auditoría.
+          analizados). Seleccione un módulo para abrir la grilla de ensayos.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {cards.map((c) => {
           const Icon = c.icon;
-          const activeAlerts = qaqcAlerts.filter((a) => a.tab === c.id);
           const pct = totalGlobal > 0 ? Math.round((c.totalCount / totalGlobal) * 100) : 0;
 
           return (
@@ -171,28 +165,10 @@ export default function DistribucionModulos({
                 </div>
 
                 {/* Métricas */}
-                <div className="grid grid-cols-3 gap-2 mt-4 bg-navy-900/60 p-3 rounded-xl border border-navy-800 text-center font-mono">
+                <div className="mt-4 bg-navy-900/60 p-3 rounded-xl border border-navy-800 text-center font-mono">
                   <div>
                     <div className="text-[10px] font-bold text-slate-500 uppercase">Total</div>
                     <div className="text-xl font-black text-slate-100 mt-0.5">{c.totalCount.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold text-slate-500 uppercase">Válidos</div>
-                    <div className="text-xl font-black text-emerald-400 mt-0.5 flex items-center justify-center gap-1">
-                      <Check size={14} className="stroke-[3]" />
-                      <span>{Math.max(0, c.totalCount - activeAlerts.length).toLocaleString()}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold text-slate-500 uppercase">Alertas</div>
-                    <div
-                      className={`text-xl font-black mt-0.5 flex items-center justify-center gap-1 ${
-                        activeAlerts.length > 0 ? 'text-rose-400' : 'text-slate-500'
-                      }`}
-                    >
-                      <ShieldCheck size={14} />
-                      <span>{activeAlerts.length}</span>
-                    </div>
                   </div>
                 </div>
               </div>

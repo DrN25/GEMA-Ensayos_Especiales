@@ -29,8 +29,10 @@ No se han ejecutado operaciones contra SQL Server, Drive ni R2 durante el desarr
   dimensiones para calcular los marcos; no guarda archivos ni metadatos.
 - **Guardar reporte** inicia la carga de Antes y Después y luego confirma la
   emisión en SQL. Son opcionales como pareja: ninguna foto, o las dos con igual
-  orientación. Se conservan JPEG/PNG originales hasta 10 MiB como entrada; solo
-  se transmite y conserva el JPEG optimizado, máximo 1600 px y 1 MiB por fotografía.
+  orientación. Se admiten originales JPEG/PNG hasta 10 MiB como entrada. El
+  navegador conserva la proporción y empieza con calidad JPEG 0.96, hasta 2560 px
+  en el lado mayor. Reduce la calidad y, si hace falta, las dimensiones para
+  respetar el límite de 1 MiB por fotografía. Drive recibe ese JPEG optimizado.
 - El PDF se genera y descarga en el navegador. El backend no almacena PDF.
 - El historial usa la instantánea emitida y recupera las fotografías privadas
   mediante GEMA. El usuario no necesita entrar a Google desde el formulario.

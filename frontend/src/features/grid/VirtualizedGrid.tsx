@@ -18,7 +18,6 @@ export interface VirtualizedGridProps {
   moduleName?: string;
   initialRecords?: Record<string, any>[];
   proyectosList?: { nombre: string }[];
-  qaqcAlerts?: any[];
   onDeleteRow?: (idd: number) => void;
   height?: string | number;
   pinnedConfig?: Record<string, ColumnPinned>;
@@ -214,7 +213,6 @@ interface GridRowProps {
   rowVersion: number;
   leafColumns: any[];
   activeColKey: string | null;
-  qaqcRowStatus?: { hasCritical: boolean; hasWarning: boolean };
   onCellClick: (rowIdx: number, colKey: string, e: React.MouseEvent<HTMLTableCellElement>) => void;
   onCellDoubleClick: (rowIdx: number, colKey: string, e: React.MouseEvent<HTMLTableCellElement>) => void;
   onInsertRowBelow: (rowIdx: number) => void;
@@ -227,7 +225,6 @@ const GridRow = React.memo<GridRowProps>(({
   record,
   leafColumns,
   activeColKey,
-  qaqcRowStatus,
   onCellClick,
   onCellDoubleClick,
   onInsertRowBelow,
@@ -288,47 +285,7 @@ const GridRow = React.memo<GridRowProps>(({
           );
         }
 
-        // 2. Columna especial de Validación QA/QC
-        if (colKey === 'qaqc_validacion') {
-          const sondaje = record.sondaje;
-          let badge = (
-            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase tracking-wide">
-              Validado
-            </span>
-          );
-
-          if (!sondaje) {
-            badge = (
-              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20 uppercase tracking-wide">
-                Sin Validar
-              </span>
-            );
-          } else if (qaqcRowStatus?.hasCritical) {
-            badge = (
-              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-500/15 text-rose-400 border border-rose-500/30 uppercase tracking-wide">
-                No Válido
-              </span>
-            );
-          } else if (qaqcRowStatus?.hasWarning) {
-            badge = (
-              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30 uppercase tracking-wide">
-                Con Avisos
-              </span>
-            );
-          }
-
-          return (
-            <td
-              key={colKey}
-              data-testid={`cell-${virtualRow.index}-${colKey}`}
-              className="px-2 py-1 text-center border-r border-navy-850/60 select-none"
-            >
-              {badge}
-            </td>
-          );
-        }
-
-        // 3. Renderizado de celdas estándar con formateo de paridad
+        // Celdas de datos con su formato y reglas de edición
         const cellVal = record[colKey];
         const displayVal = formatDisplayValue(cellVal, colDef);
         const lockInfo = getConvertibleLockInfo(colKey, record);
@@ -392,7 +349,6 @@ const GridRow = React.memo<GridRowProps>(({
     prev.rowVersion === next.rowVersion &&
     prev.activeColKey === next.activeColKey &&
     prev.leafColumns === next.leafColumns &&
-    prev.qaqcRowStatus === next.qaqcRowStatus &&
     prev.onInsertRowBelow === next.onInsertRowBelow &&
     prev.onDeleteRow === next.onDeleteRow
   );
@@ -405,7 +361,6 @@ export const VirtualizedGrid: React.FC<VirtualizedGridProps> = ({
   moduleName = 'registro_maestro',
   initialRecords,
   proyectosList = [],
-  qaqcAlerts = [],
   onDeleteRow,
   height = '600px',
   pinnedConfig,
@@ -438,19 +393,6 @@ export const VirtualizedGrid: React.FC<VirtualizedGridProps> = ({
   // Estados locales de ancho de columnas
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
   const [editorPos, setEditorPos] = useState<FloatingEditorPosition | null>(null);
-
-  // Mapa de alertas QA/QC por rowId para renderizado O(1)
-  const qaqcStatusMap = useMemo(() => {
-    const map = new Map<number, { hasCritical: boolean; hasWarning: boolean }>();
-    if (!qaqcAlerts || qaqcAlerts.length === 0) return map;
-    for (const alert of qaqcAlerts) {
-      const cur = map.get(alert.idd) || { hasCritical: false, hasWarning: false };
-      if (alert.type === 'CRÍTICO' || alert.severity === 'critical') cur.hasCritical = true;
-      if (alert.type === 'AVISO' || alert.severity === 'warning') cur.hasWarning = true;
-      map.set(alert.idd, cur);
-    }
-    return map;
-  }, [qaqcAlerts]);
 
   // Carga y sincronización determinística (evita ciclos de renderizado infinito)
   const prevRecordsKeyRef = useRef<string>('');
@@ -807,7 +749,6 @@ export const VirtualizedGrid: React.FC<VirtualizedGridProps> = ({
 
               const activeColKey = activeCell?.rowIdx === virtualRow.index ? activeCell.colKey : null;
               const rowVersion = rowVersions.get(rowId) || 1;
-              const qaqcStatus = qaqcStatusMap.get(rowId);
 
               return (
                 <GridRow
@@ -818,7 +759,6 @@ export const VirtualizedGrid: React.FC<VirtualizedGridProps> = ({
                   rowVersion={rowVersion}
                   leafColumns={leafColumns}
                   activeColKey={activeColKey}
-                  qaqcRowStatus={qaqcStatus}
                   onCellClick={handleCellClick}
                   onCellDoubleClick={handleCellDoubleClick}
                   onInsertRowBelow={handleInsertRow}
