@@ -47,6 +47,7 @@ const MODULE_LABELS: Record<string, string> = {
   propiedades: 'Propiedades Físicas',
   proyectos: 'Proyectos y Canteras',
   revision_excel: 'Revisión de Excel',
+  carga_revision: 'Carga para Revisión',
   auditoria_ensayos: 'Revisión de Ensayos',
   reportes: 'Reportes'
 };
@@ -74,7 +75,7 @@ export default function TopBar({
   const isTestModule = testModules.includes(currentTab);
   const isRegistration = currentTab === 'registro_ensayos' || currentTab === 'propuesta_registro';
   const isUsersPage = currentTab === 'usuarios';
-  const isQualityControl = currentTab === 'revision_excel' || currentTab === 'auditoria_ensayos';
+  const isQualityControl = currentTab === 'revision_excel' || currentTab === 'auditoria_ensayos' || currentTab === 'carga_revision';
   const isModified = !isQualityControl && !isUsersPage && !isRegistration && checkModuleModified(currentTab);
 
   return (

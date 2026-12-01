@@ -11,6 +11,7 @@ import ProyectosPage from './components/ProyectosPage';
 import Reportes from './components/Reportes';
 import AssayAudit from './features/assayAudit/AssayAudit';
 import ExcelReview from './features/revisionExcel/ExcelReview';
+import CargaRevision from './features/cargaRevision/CargaRevision';
 import NotificationItem from './components/NotificationItem';
 import ExcelImportModal from './components/ExcelImportModal';
 import ExcelExportModal from './components/ExcelExportModal';
@@ -835,7 +836,7 @@ export default function App() {
   };
 
   const checkModuleModified = (tabKey: string): boolean => {
-    if (tabKey === 'dashboard' || tabKey === 'reportes' || tabKey === 'revision_excel' || tabKey === 'auditoria_ensayos') return false;
+    if (tabKey === 'dashboard' || tabKey === 'reportes' || tabKey === 'revision_excel' || tabKey === 'auditoria_ensayos' || tabKey === 'carga_revision') return false;
 
     if (isV2) {
       const { dirtyRowIds, deletedRowIds, recordsById, originalRecordsById } = useGridStore.getState();
@@ -994,6 +995,7 @@ export default function App() {
 
           {currentTab === 'reportes' && <Reportes />}
           {currentTab === 'revision_excel' && <ExcelReview />}
+          {currentTab === 'carga_revision' && <CargaRevision />}
           {currentTab === 'auditoria_ensayos' && <AssayAudit />}
         </main>
       </div>

@@ -1,0 +1,79 @@
+.carga-preview {
+  background-image: radial-gradient(circle at center, rgb(147 197 253 / 35%), transparent 70%),
+    radial-gradient(circle, rgb(2 132 199 / 16%) 1px, transparent 1.25px);
+  background-size: auto, 18px 18px;
+  background-color: #f0f7ff;
+}
+
+.dark .carga-preview {
+  background-image: radial-gradient(circle at center, rgb(14 116 144 / 32%), transparent 70%),
+    radial-gradient(circle, rgb(56 189 248 / 19%) 1px, transparent 1.25px);
+  background-color: #0b1727;
+}
+
+.carga-preview-orbit {
+  position: absolute;
+  width: 17rem;
+  aspect-ratio: 1;
+  border: 1px solid rgb(14 165 233 / 20%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1rem rgb(14 165 233 / 5%), 0 0 0 2rem rgb(14 165 233 / 4%);
+}
+
+.carga-dialog::backdrop {
+  background: rgb(3 13 27 / 63%);
+  backdrop-filter: blur(3px);
+}
+
+.carga-progress {
+  width: 36%;
+  border-radius: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .carga-enter,
+  .carga-dialog[open] {
+    animation: carga-in 240ms ease-out both;
+  }
+
+  .carga-preview-sheet {
+    animation: carga-float 5s ease-in-out infinite;
+  }
+
+  .carga-preview-scan {
+    animation: carga-scan 3.8s ease-in-out infinite;
+  }
+
+  .carga-dialog[open]::backdrop {
+    animation: carga-fade 200ms ease-out both;
+  }
+
+  .carga-progress {
+    animation: carga-progress 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes carga-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes carga-float {
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes carga-scan {
+  0%, 15% { transform: translateY(0); opacity: 0; }
+  25%, 65% { opacity: .8; }
+  80%, 100% { transform: translateY(3.2rem); opacity: 0; }
+}
+
+@keyframes carga-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes carga-progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

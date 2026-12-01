@@ -19,6 +19,7 @@ from app.routers.config import router as config_router
 from app.reportes.router import router as reportes_router
 from app.revision_excel.router import router as revision_excel_router
 from app.assay_audit.router import router as assay_audit_router
+from app.carga_revision.router import carga_revision_router
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -67,6 +68,7 @@ app.include_router(config_router, dependencies=work_access)
 app.include_router(reportes_router, dependencies=work_access)
 app.include_router(revision_excel_router, dependencies=work_access)
 app.include_router(assay_audit_router, dependencies=work_access)
+app.include_router(carga_revision_router(work_user))
 
 @app.get("/api/uploads/{file_path:path}", dependencies=require_session)
 @app.head("/api/uploads/{file_path:path}", dependencies=require_session, include_in_schema=False)
