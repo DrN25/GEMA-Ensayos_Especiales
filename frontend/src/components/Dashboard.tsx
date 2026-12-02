@@ -1,95 +1,31 @@
-import { useAuth } from '../auth/AuthContext';
-import { useState, useEffect } from 'react';
-import DashboardDistributions, { type AssayCount, type StackedAssayCount } from './DashboardDistributions';
-import { assayTypes } from '../config/registrationFormats';
-import { summaryAssayPalette } from '../config/summaryAssayPalette';
-import {
-  Database,
-  FlaskConical,
-  Activity,
-  TrendingUp,
-  Scissors,
-  Compass,
-  ChevronRight,
-} from 'lucide-react';
+import { Database, FlaskConical, ChevronRight } from 'lucide-react';
+import DashboardDistributions from './DashboardDistributions';
+import { AssayTypeCards, SummaryProjectSelect } from './AssaySummaryControls';
+import { useAssaySummary, type SummaryProject } from '../features/assaySummary/useAssaySummary';
 
 interface DashboardProps {
   records: Record<string, any>[];
   onNavigateTab: (tabName: string) => void;
   apiBase?: string;
+  project: SummaryProject;
+  onProjectChange: (project: SummaryProject) => void;
 }
 
-interface SummaryData {
-  total_ensayos: number;
-  por_tipo: AssayCount[];
-  por_campana: StackedAssayCount[];
-  por_laboratorio: StackedAssayCount[];
-  recent: Record<string, any>[];
-}
-
-const assayCards = [
-  {
-    id: 'ucs', assay: 'UCS', icon: FlaskConical,
-    badgeTone: summaryAssayPalette.UCS.badge,
-    barTone: summaryAssayPalette.UCS.bar,
-  },
-  {
-    id: 'elasticas', assay: 'CE', short: 'Young / Poisson', icon: Activity,
-    badgeTone: summaryAssayPalette.CE.badge,
-    barTone: summaryAssayPalette.CE.bar,
-  },
-  {
-    id: 'traccion', assay: 'TI', short: 'Brasileño', icon: TrendingUp,
-    badgeTone: summaryAssayPalette.TI.badge,
-    barTone: summaryAssayPalette.TI.bar,
-  },
-  {
-    id: 'corte', assay: 'CD', short: 'Discontinuidades', icon: Scissors,
-    badgeTone: summaryAssayPalette.CD.badge,
-    barTone: summaryAssayPalette.CD.bar,
-  },
-  {
-    id: 'triaxial', assay: 'TX', short: 'Hoek-Brown', icon: Compass,
-    badgeTone: summaryAssayPalette.TX.badge,
-    barTone: summaryAssayPalette.TX.bar,
-  },
-] as const;
-
-export default function Dashboard({ records, onNavigateTab, apiBase = '' }: DashboardProps) {
-  const { authFetch } = useAuth();
-  const [summary, setSummary] = useState<SummaryData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const request = new AbortController();
-    authFetch(`${apiBase}/api/ensayos/resumen`, { signal: request.signal })
-      .then(response => {
-        if (!response.ok) throw new Error('No se pudo cargar el resumen de ensayos.');
-        return response.json() as Promise<SummaryData>;
-      })
-      .then(data => setSummary(data))
-      .catch(error => {
-        if (!request.signal.aborted) console.warn('No se pudo cargar el resumen de ensayos.', error);
-      })
-      .finally(() => {
-        if (!request.signal.aborted) setLoading(false);
-      });
-    return () => request.abort();
-  }, [apiBase, authFetch]);
-
-  const totalGlobal = summary?.total_ensayos;
-  const totalsByType = new Map(summary?.por_tipo.map(entry => [entry.etiqueta, entry.ensayos]));
-  const recentRecords = summary && summary.recent.length > 0 ? summary.recent : records.slice(0, 5);
+export default function Dashboard({ records, onNavigateTab, apiBase = '', project, onProjectChange }: DashboardProps) {
+  const { summary, loading, recent } = useAssaySummary(apiBase, project);
+  const totalAssays = summary?.total_ensayos;
+  const recentRecords = recent.length > 0 ? recent : records.slice(0, 5);
 
   return (
     <div className="space-y-6 select-none w-full animate-fade-in text-left view-dashboard">
-      <div className="flex items-center gap-3">
-        <span className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 text-sky-700 dark:text-sky-300">
-          <FlaskConical size={20} aria-hidden="true" />
-        </span>
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 text-sky-700 dark:text-sky-300">
+            <FlaskConical size={20} aria-hidden="true" />
+          </span>
           <h2 className="text-xl font-black tracking-wide text-slate-100">Ensayos Especiales</h2>
         </div>
+        <SummaryProjectSelect project={project} onChange={onProjectChange} />
       </div>
 
       <button
@@ -104,13 +40,13 @@ export default function Dashboard({ records, onNavigateTab, apiBase = '' }: Dash
           <span>
             <span className="block text-base font-black leading-tight text-slate-100 sm:text-lg">Total de ensayos</span>
             <span className="mt-1 block text-xs font-medium text-slate-400">
-              {loading ? 'Cargando resumen…' : totalGlobal === undefined ? 'No se pudo cargar el total.' : 'Códigos de muestra únicos'}
+              {loading ? 'Cargando resumen…' : totalAssays === undefined ? 'No se pudo cargar el total.' : 'Códigos de muestra únicos'}
             </span>
           </span>
         </span>
         <span className="flex items-center gap-2">
           <strong className="text-lg font-black tabular-nums text-slate-100 sm:text-xl">
-            {totalGlobal?.toLocaleString('es-PE') ?? '—'}
+            {totalAssays?.toLocaleString('es-PE') ?? '—'}
           </strong>
           <ChevronRight size={19} className="text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </span>
@@ -130,44 +66,7 @@ export default function Dashboard({ records, onNavigateTab, apiBase = '' }: Dash
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-          {assayCards.map((m) => {
-            const Icon = m.icon;
-            const label = m.assay === 'UCS' ? 'Compresión uniaxial' : assayTypes[m.assay];
-            const count = totalsByType.get(m.assay) ?? 0;
-            const pct = totalGlobal ? Math.round(count / totalGlobal * 100) : 0;
-            return (
-              <button
-                type="button"
-                key={m.id}
-                onClick={() => onNavigateTab(m.id)}
-                className="glass-panel p-4 rounded-xl border border-navy-800 bg-navy-950/25 hover:border-sky-500/40 hover:bg-navy-900/30 text-left cursor-pointer transition-all active:scale-[0.98] flex min-h-36 flex-col justify-between gap-2 group"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className={'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-extrabold ' + m.badgeTone}>
-                    <Icon size={15} aria-hidden="true" /> {m.assay}
-                  </span>
-                  <span className="text-xs font-bold text-slate-400 font-mono">{summary ? pct + '%' : '—'}</span>
-                </div>
-
-                <div>
-                  <div className="text-2xl font-black text-slate-100 font-mono leading-tight">
-                    {summary ? count.toLocaleString('es-PE') : '—'}
-                  </div>
-                  <div className="mt-1 text-[13px] font-bold leading-snug text-slate-200 sm:text-sm">{label}</div>
-                  {'short' in m && <div className="mt-0.5 text-[10px] text-slate-400">{m.short}</div>}
-                </div>
-
-                <div className="w-full bg-navy-900 rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className={'h-full rounded-full transition-all duration-500 ' + m.barTone}
-                    style={{ width: `${Math.min(100, pct)}%` }}
-                  />
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        <AssayTypeCards totals={summary?.por_tipo} total={totalAssays} onNavigateTab={onNavigateTab} />
       </div>
 
       <DashboardDistributions

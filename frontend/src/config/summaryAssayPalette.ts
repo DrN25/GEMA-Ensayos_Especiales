@@ -29,4 +29,10 @@ export const summaryAssayPalette = {
     bar: 'bg-orange-500 dark:bg-orange-400',
     headerText: 'text-black',
   },
+  PF: {
+    badge: 'bg-teal-700 text-white',
+    icon: 'bg-teal-50 text-teal-800 dark:bg-teal-400/10 dark:text-teal-300',
+    bar: 'bg-teal-600 dark:bg-teal-400',
+    headerText: 'text-white dark:text-black',
+  },
 } as const;

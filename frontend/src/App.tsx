@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import Dashboard from './components/Dashboard';
 import DistribucionModulos from './components/DistribucionModulos';
+import type { SummaryProject } from './features/assaySummary/useAssaySummary';
 import GeotechPage from './components/GeotechPage';
 import RegistroEnsayosPage from './components/RegistroEnsayosPage';
 import ProyectosPage from './components/ProyectosPage';
@@ -47,6 +48,7 @@ export default function App() {
   const recordsCacheKey = 'sigeg_records_v2:' + (testAccess ? 'test-access' : user?.usuario_id);
   // --- 1. ESTADOS DE CONTROL PRINCIPALES ---
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [summaryProject, setSummaryProject] = useState<SummaryProject>('');
   const [history, setHistory] = useState<string[]>(['dashboard']);
   const isV2 = getGridVersion() === 'v2';
   const gridDirtyCount = useGridStore(s => s.dirtyRowIds.size);
@@ -924,6 +926,8 @@ export default function App() {
               records={records}
               onNavigateTab={navigateToTab}
               apiBase={API_BASE}
+              project={summaryProject}
+              onProjectChange={setSummaryProject}
             />
           )}
 
@@ -937,9 +941,10 @@ export default function App() {
 
           {currentTab === 'distribucion' && (
             <DistribucionModulos
-              records={records}
               onNavigateTab={navigateToTab}
               apiBase={API_BASE}
+              project={summaryProject}
+              onProjectChange={setSummaryProject}
             />
           )}
 

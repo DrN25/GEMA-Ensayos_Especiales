@@ -167,17 +167,45 @@ _ASSAY_SERIES = {
     "tracción indirecta": "TI",
     "ti": "TI",
     "tr": "TI",
+    "propiedades físicas": "PF",
+    "propiedades fisicas": "PF",
+    "pf": "PF",
 }
 
 
+def _summary_sample_key(db: Session, code, kind):
+    trimmed = func.rtrim(code)
+    if db.get_bind().dialect.name == "mssql":
+        length = func.len(trimmed)
+        reversed_code = func.reverse(func.coalesce(trimmed, ""))
+        after_letter = func.substring(reversed_code, 2, func.len(reversed_code)).collate("Latin1_General_100_BIN2")
+        first_non_digit = func.patindex("%[^0-9]%", after_letter)
+        # The reversed sample number must be followed immediately by the reversed TX/TRX marker.
+        marker_start = func.upper(func.substring(after_letter, first_non_digit, 5))
+        long_marker = func.upper(func.substring(after_letter, first_non_digit, 6))
+        final_ascii = func.unicode(func.substring(reversed_code, 1, 1))
+        has_stage = (
+            (final_ascii.between(65, 90) | final_ascii.between(97, 122))
+            & (first_non_digit > 1)
+            & ((marker_start == "M-XT-") | (long_marker == "M-XRT-"))
+        )
+        base = func.substring(trimmed, 1, case((length > 0, length - 1), else_=0))
+    else:
+        has_stage = trimmed.regexp_match(r"(?i:-(?:TX|TRX)-M)[0-9]+[A-Za-z]\Z")
+        base = func.substr(trimmed, 1, func.length(trimmed) - 1)
+
+    triaxial_types = tuple(name for name, series in _ASSAY_SERIES.items() if series == "TX")
+    return case((func.lower(kind).in_(triaxial_types) & has_stage, base), else_=code)
+
+
 def _count_assays_by_type(db: Session, identified_assays):
-    maestro = models.RegistroMaestro
-    kind = func.nullif(func.ltrim(func.rtrim(maestro.tipo_ensayo)), literal_column("''"))
-    label = case(_ASSAY_SERIES, value=func.lower(kind), else_=func.lower(kind))
-    by_type = identified_assays.with_entities(
-        maestro.codigo_muestra.label("codigo"), label.label("tipo")
-    ).subquery()
-    rows = db.query(by_type.c.tipo, func.count(by_type.c.codigo.distinct())).group_by(by_type.c.tipo).all()
+    kind = func.lower(identified_assays.c.tipo)
+    label = case(_ASSAY_SERIES, value=kind, else_=kind)
+    # Group the classified column so SQL Server sees one CASE with one set of bound parameters.
+    classified = db.query(identified_assays.c.codigo, label.label("tipo")).subquery()
+    rows = db.query(
+        classified.c.tipo, func.count(classified.c.codigo.distinct())
+    ).group_by(classified.c.tipo).all()
     return [
         {"etiqueta": name, "ensayos": count}
         for name, count in sorted(rows, key=lambda row: (row[0] is None, row[0] or ""))
@@ -185,16 +213,15 @@ def _count_assays_by_type(db: Session, identified_assays):
 
 
 def _stacked_assay_distribution(db: Session, identified_assays, dimension):
-    maestro = models.RegistroMaestro
     group = func.nullif(func.ltrim(func.rtrim(dimension)), literal_column("''"))
-    assay_type = func.nullif(func.ltrim(func.rtrim(maestro.tipo_ensayo)), literal_column("''"))
+    assay_type = identified_assays.c.tipo
     # Each stack partitions its total. If types conflict, prefer the latest typed row.
-    ranked = identified_assays.with_entities(
+    ranked = db.query(
         group.label("grupo"),
-        assay_type.label("tipo"),
+        assay_type,
         func.row_number().over(
-            partition_by=(group, maestro.codigo_muestra),
-            order_by=(case((assay_type.is_(None), 1), else_=0), maestro.idd.desc()),
+            partition_by=(group, identified_assays.c.codigo),
+            order_by=(case((assay_type.is_(None), 1), else_=0), identified_assays.c.idd.desc()),
         ).label("prioridad"),
     ).subquery()
 
@@ -221,18 +248,34 @@ def _stacked_assay_distribution(db: Session, identified_assays, dimension):
     ]
 
 
+_SUMMARY_PROJECT_ALIASES = {
+    "ferro": ("ferro", "ferrobamba", "frbb"),
+    "chalco": ("chalco", "chalcobamba", "chabb"),
+    "charcas": ("charcas",),
+}
+
+
 @router.get("/resumen")
-def get_ensayos_summary(db: Session = Depends(get_db)):
+def get_ensayos_summary(
+    db: Session = Depends(get_db),
+    proyecto: Literal["ferro", "chalco", "charcas"] | None = None,
+):
     maestro = models.RegistroMaestro
     code = maestro.codigo_muestra
-    identified = db.query(code).filter(
-        code.isnot(None), func.ltrim(func.rtrim(code)) != ""
-    )
-    assays = identified.with_entities(func.count(code.distinct()))
+    kind = func.nullif(func.ltrim(func.rtrim(maestro.tipo_ensayo)), literal_column("''"))
+    identified = db.query(
+        _summary_sample_key(db, code, kind).label("codigo"), kind.label("tipo"),
+        maestro.idd, maestro.campana, maestro.laboratorio,
+    ).filter(code.isnot(None), func.ltrim(func.rtrim(code)) != "")
+    if proyecto is not None:
+        project_name = func.lower(func.ltrim(func.rtrim(maestro.proyecto)))
+        identified = identified.filter(project_name.in_(_SUMMARY_PROJECT_ALIASES[proyecto]))
+
+    identified = identified.subquery()
     return {
-        "total_ensayos": assays.scalar() or 0,
-        "por_campana": _stacked_assay_distribution(db, identified, maestro.campana),
-        "por_laboratorio": _stacked_assay_distribution(db, identified, maestro.laboratorio),
+        "total_ensayos": db.query(func.count(identified.c.codigo.distinct())).scalar() or 0,
+        "por_campana": _stacked_assay_distribution(db, identified, identified.c.campana),
+        "por_laboratorio": _stacked_assay_distribution(db, identified, identified.c.laboratorio),
         "por_tipo": _count_assays_by_type(db, identified),
         "recent": _recent_ensayos(db),
     }
