@@ -4,6 +4,7 @@ import {
   Database,
   ClipboardPlus,
   ClipboardCheck,
+  Search,
   FileText,
   FileSpreadsheet,
   FileUp,
@@ -73,6 +74,7 @@ export default function Sidebar({
     {
       category: 'ENSAYOS ESPECIALES',
       items: [
+        { id: 'verificar_ensayo', label: 'Verificar Ensayo', icon: Search },
         { id: 'registro_ensayos', label: 'Registro de Ensayos', icon: ClipboardPlus },
         { id: 'propuesta_registro', label: 'Propuesta de Registro', icon: FileText },
         { id: 'distribucion', label: 'Filtro por ensayo', icon: ListFilter },

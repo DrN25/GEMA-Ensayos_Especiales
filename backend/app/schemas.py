@@ -137,6 +137,33 @@ class RegistroMaestroUpdate(BaseModel):
 class RegistroMaestroResponse(RegistroMaestroBase):
     model_config = ConfigDict(from_attributes=True, extra="allow")
 
+class AssayProfileInterval(BaseModel):
+    codigo: str
+    tipo_clave: str | None
+    desde: float
+    hasta: float
+    litologias: list[str]
+
+
+class AssayProfileResponse(BaseModel):
+    profundidad_total: float | None
+    intervalos: list[AssayProfileInterval]
+
+
+class AssayVerificationRow(RegistroMaestroBase):
+    tipo_clave: str | None = None
+
+
+class AssayVerificationResponse(BaseModel):
+    proyecto: str | None
+    tipos: list[str | None]
+    total_ensayos: int
+    total_filas: int
+    pagina: int
+    paginas: int
+    filas: list[AssayVerificationRow]
+
+
 class EnsayosItemResponse(RegistroMaestroBase):
     model_config = ConfigDict(from_attributes=True, extra="allow")
 
