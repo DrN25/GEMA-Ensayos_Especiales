@@ -1,128 +1,20 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Download, Expand, Grid2x2, Maximize2, RotateCcw, X } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { Download, Expand, Grid2x2, Maximize2, RotateCcw } from 'lucide-react';
+import ChartFullscreenModal from '../charts/ChartFullscreenModal';
+import {
+  downloadSvgElement,
+  fmt2,
+  fmt3,
+  formatTick,
+  niceAxisBounds,
+  seriesColor as stageColor,
+} from '../charts/chartUtils';
 import { buttonClass } from '../proposalUtils';
 import {
   groupByStage,
-  niceAxisBounds,
   type MohrCoulombFit,
   type ProcessedReading,
 } from './directShearMath';
-
-const STAGE_COLORS = [
-  '#0284c7', // sky-600
-  '#ea580c', // orange-600
-  '#059669', // emerald-600
-  '#dc2626', // red-600
-  '#7c3aed', // violet-600
-  '#0d9488', // teal-600
-  '#ca8a04', // yellow-600
-  '#db2777', // pink-600
-] as const;
-
-function stageColor(stage: number) {
-  return STAGE_COLORS[(Math.max(1, stage) - 1) % STAGE_COLORS.length];
-}
-
-const fmt3 = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 3 });
-const fmt2 = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
-
-function formatTick(val: number) {
-  if (Math.abs(val) < 1e-9) return '0';
-  return Number.isInteger(val) ? String(val) : fmt3.format(val);
-}
-
-function downloadSvgElement(svgEl: SVGSVGElement | null, filename: string) {
-  if (!svgEl) return;
-  const clone = svgEl.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-
-  const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-  const cs = getComputedStyle(document.documentElement);
-  const bg = cs.getPropertyValue('--bg-app').trim() || '#ffffff';
-  const textPrimary = `rgb(${cs.getPropertyValue('--slate-100').trim() || '15, 23, 42'})`;
-  const textMuted = `rgb(${cs.getPropertyValue('--slate-400').trim() || '71, 85, 105'})`;
-  const borderCol = `rgb(${cs.getPropertyValue('--navy-800').trim() || '203, 213, 225'})`;
-  style.textContent = `
-    svg { background: ${bg}; font-family: Inter, system-ui, sans-serif; }
-    .fill-slate-100 { fill: ${textPrimary}; }
-    .fill-slate-400 { fill: ${textMuted}; }
-    .stroke-navy-800 { stroke: ${borderCol}; }
-    .stroke-slate-400\\/50 { stroke: ${borderCol}; }
-  `;
-  clone.insertBefore(style, clone.firstChild);
-
-  const serializer = new XMLSerializer();
-  const content = serializer.serializeToString(clone);
-  const blob = new Blob([content], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function ChartFullscreenModal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const headingId = useId();
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={headingId}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-navy-950/85 p-3 backdrop-blur-sm sm:p-6"
-      onClick={event => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-navy-800 bg-navy-950 shadow-2xl">
-        <div className="flex items-center justify-between gap-3 border-b border-navy-800 bg-navy-900 px-4 py-3 sm:px-5">
-          <h4 id={headingId} className="truncate text-sm font-bold text-slate-100 sm:text-base">
-            {title}
-          </h4>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label="Cerrar pantalla completa"
-            onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-navy-800 bg-navy-950 text-slate-300 hover:bg-navy-850 hover:text-slate-100"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="overflow-y-auto p-4 sm:p-5">{children}</div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
 
 type CurveMetricKey = 'tau_MPa' | 'despl_normal_mm' | 'sigma_MPa';
 

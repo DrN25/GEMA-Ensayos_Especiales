@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Calculator, CircleAlert, FileText, Save } from 'lucide-react';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
 import DirectShearWorkspace from './corteDirecto/DirectShearWorkspace';
+import TriaxialWorkspace from './triaxial/TriaxialWorkspace';
 import { getExample } from './examples';
 import {
   initialProposalRows,
@@ -11,7 +12,6 @@ import {
   proposalLabs,
   type ProposalAssay,
   type ProposalColumn,
-  type ProposalFormat,
   type ProposalLab,
   type ProposalRow,
 } from './formats';
@@ -69,7 +69,7 @@ function rowErrors(columns: ProposalColumn[], row: ProposalRow, location: string
   });
 }
 
-function resultLabels(assay: Exclude<ProposalAssay, 'CD'>, format: ProposalFormat, rows: ProposalRow[]) {
+function resultLabels(assay: Exclude<ProposalAssay, 'CD' | 'TX'>, rows: ProposalRow[]) {
   switch (assay) {
     case 'UCS':
     case 'CE':
@@ -81,14 +81,6 @@ function resultLabels(assay: Exclude<ProposalAssay, 'CD'>, format: ProposalForma
       ];
     case 'TI':
       return ['σt promedio (MPa)', 'σt promedio (kg/cm²)', 'Carga promedio (kN)'];
-    case 'TX':
-      return [
-        'σci Hoek-Brown (MPa)',
-        'mi',
-        'Cohesión c (MPa)',
-        'Ángulo de fricción φ (°)',
-        ...(format.metodo_mc === 'equivalente' ? [] : ['R² Mohr-Coulomb']),
-      ];
     case 'PF':
       return [
         'Densidad natural (g/cm³)',
@@ -102,7 +94,6 @@ function resultLabels(assay: Exclude<ProposalAssay, 'CD'>, format: ProposalForma
 
 const chartAxes = {
   TI: ['Disco', 'σt (MPa)'],
-  TX: ['σ3 (MPa)', 'σ1 (MPa)'],
 } as const;
 
 function LaboratoryDraft({
@@ -114,7 +105,7 @@ function LaboratoryDraft({
   onObservationsChange,
 }: {
   lab: ProposalLab;
-  assay: Exclude<ProposalAssay, 'CD'>;
+  assay: Exclude<ProposalAssay, 'CD' | 'TX'>;
   code: string;
   interval: [string, string];
   details: SharedHeaderDetails;
@@ -137,7 +128,7 @@ function LaboratoryDraft({
       ? ['Constantes elásticas: son obligatorios E y ν en al menos una probeta.']
       : []),
   ];
-  const axes = assay === 'TI' || assay === 'TX' ? chartAxes[assay] : null;
+  const axes = assay === 'TI' ? chartAxes.TI : null;
   const tone = assay === 'PF' ? 'bg-navy-900 text-slate-100' : summaryAssayPalette[assay === 'CE' ? 'UCS' : assay].icon;
 
   return (
@@ -185,7 +176,7 @@ function LaboratoryDraft({
               Código generado <span className="rounded-md bg-navy-900 px-2 py-1 font-mono text-slate-100">{code || '—'}</span>
             </div>
             <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {resultLabels(assay, format, rows).map(label => (
+              {resultLabels(assay, rows).map(label => (
                 <div key={label} className="rounded-lg border border-navy-800 bg-navy-900/60 p-2.5">
                   <dt className="text-xs text-slate-400">{label}</dt>
                   <dd className="mt-1 font-mono text-sm text-slate-100">—</dd>
@@ -361,7 +352,24 @@ export default function ProposalLaboratory({
         />
       )}
 
-      {assay && assay !== 'CD' && (
+      {assay === 'TX' && (
+        <TriaxialWorkspace
+          key={lab + ':TX'}
+          code={code}
+          borehole={borehole}
+          project={project}
+          interval={[from, to]}
+          details={{
+            operator,
+            date,
+            lito1: lithologies[0],
+            lito2: lithologies[1],
+            lito3: lithologies[2],
+          }}
+        />
+      )}
+
+      {assay && assay !== 'CD' && assay !== 'TX' && (
         <LaboratoryDraft
           key={lab + ':' + assay}
           lab={lab}

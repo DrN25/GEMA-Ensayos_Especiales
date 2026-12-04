@@ -1,4 +1,20 @@
-import * as XLSX from 'xlsx';
+import { fitLinearOLS } from '../charts/chartUtils';
+import {
+  downloadCsvFile,
+  downloadJsonFile,
+  downloadWorkbookFile,
+  guessColumnMapping,
+  parseNum,
+  parseSpreadsheetFile,
+} from '../fileIo';
+
+export {
+  downloadCsvFile,
+  downloadJsonFile,
+  downloadWorkbookFile,
+  guessColumnMapping,
+  parseSpreadsheetFile,
+};
 
 export type InputUnits = 'esfuerzos' | 'cargas';
 export type AreaTreatment = 'fija' | 'por_lectura';
@@ -139,16 +155,6 @@ export const SUMMARY_COLUMNS = [
   'tau_MPa',
   'incluir',
 ] as const;
-
-function parseNum(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim().replace(',', '.');
-  if (!trimmed) return null;
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : null;
-}
 
 /**
  * 60 lecturas reales del ejemplo de informe (4 etapas x 15 puntos), transcrito de lecturas_v4.py.
@@ -513,37 +519,10 @@ export function buildStageSummaries(
 }
 
 export function fitMohrCoulomb(points: { x: number; y: number }[]): MohrCoulombFit | null {
-  const valid = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
-  if (valid.length < 3) return null;
-  const distinctX = new Set(valid.map(p => p.x));
-  if (distinctX.size < 3) return null;
-
-  const n = valid.length;
-  const meanX = valid.reduce((s, p) => s + p.x, 0) / n;
-  const meanY = valid.reduce((s, p) => s + p.y, 0) / n;
-
-  let sxx = 0;
-  let sxy = 0;
-  let sst = 0;
-  for (const p of valid) {
-    const dx = p.x - meanX;
-    const dy = p.y - meanY;
-    sxx += dx * dx;
-    sxy += dx * dy;
-    sst += dy * dy;
-  }
-  if (sxx <= 1e-15) return null;
-
-  const m = sxy / sxx;
-  const c = meanY - m * meanX;
-  const sse = valid.reduce((s, p) => {
-    const err = p.y - (m * p.x + c);
-    return s + err * err;
-  }, 0);
-  const r2 = sst > 1e-15 ? 1 - sse / sst : null;
-  const phi = (Math.atan(m) * 180) / Math.PI;
-
-  return { c, phi, m, r2, sse, n };
+  const reg = fitLinearOLS(points, 3);
+  if (!reg) return null;
+  const phi = (Math.atan(reg.m) * 180) / Math.PI;
+  return { c: reg.b, phi, m: reg.m, r2: reg.r2, sse: reg.sse, n: reg.n };
 }
 
 export function evaluateSummaryStages(
@@ -703,166 +682,4 @@ export function evaluateSummaryStages(
   }
 
   return { rows, fit, alerts, comparison };
-}
-
-/**
- * Lee un archivo CSV o XLSX en el navegador y devuelve cabeceras y filas como texto.
- */
-export async function parseSpreadsheetFile(file: File): Promise<{ headers: string[]; rows: Record<string, string>[] }> {
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array' });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) throw new Error('El archivo no contiene hojas válidas.');
-  const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
-  if (matrix.length < 2) throw new Error('El archivo debe incluir una fila de encabezados y al menos una fila de datos.');
-
-  const headers = (matrix[0] ?? []).map((cell, idx) => {
-    const label = String(cell ?? '').trim();
-    return label || `Columna_${idx + 1}`;
-  });
-  const rows: Record<string, string>[] = [];
-  for (let i = 1; i < matrix.length; i += 1) {
-    const line = matrix[i] ?? [];
-    if (line.every(cell => String(cell ?? '').trim() === '')) continue;
-    const obj: Record<string, string> = {};
-    headers.forEach((header, idx) => {
-      const val = line[idx];
-      obj[header] = val === null || val === undefined ? '' : String(val).trim();
-    });
-    rows.push(obj);
-  }
-  if (rows.length === 0) throw new Error('No se encontraron filas de datos no vacías en el archivo.');
-  return { headers, rows };
-}
-
-const COLUMN_ALIASES: Record<string, string[]> = {
-  etapa: ['etapa', 'stage', 'step', 'fase'],
-  tiempo_s: ['tiempo_s', 'tiempo', 'time', 'time_s', 't_s', 'segundos'],
-  sigma_MPa: ['sigma_mpa', 'sigma', 'esfuerzo_normal', 'esf_normal', 'sn', 'normal_stress'],
-  tau_MPa: ['tau_mpa', 'tau', 'esfuerzo_cortante', 'esf_corte', 'shear_stress'],
-  fuerza_normal_kN: ['fuerza_normal_kn', 'fuerza_normal', 'carga_normal', 'fn', 'normal_load'],
-  fuerza_cortante_kN: ['fuerza_cortante_kn', 'fuerza_cortante', 'carga_corte', 'ft', 'shear_load'],
-  despl_normal_mm: ['despl_normal_mm', 'desplazamiento_vertical', 'despl_vertical', 'despl_normal', 'dn', 'dv'],
-  despl_cortante_mm: ['despl_cortante_mm', 'desplazamiento_horizontal', 'despl_horizontal', 'despl_cortante', 'dh'],
-  area_mm2: ['area_mm2', 'area', 'area_corte'],
-  diametro_cm: ['diametro_cm', 'diametro', 'd_cm'],
-  altura_cm: ['altura_cm', 'altura', 'h_cm'],
-  area_cm2: ['area_cm2', 'area'],
-  velocidad_mm_min: ['velocidad_mm_min', 'velocidad', 'speed'],
-  incluir: ['incluir', 'include', 'activo'],
-};
-
-function normalizeHeaderName(name: string) {
-  return name
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
-}
-
-export function guessColumnMapping(fields: readonly string[], fileHeaders: string[]): Record<string, string> {
-  const normalizedHeaders = new Map(fileHeaders.map(h => [normalizeHeaderName(h), h]));
-  const mapping: Record<string, string> = {};
-  for (const field of fields) {
-    if (fileHeaders.includes(field)) {
-      mapping[field] = field;
-      continue;
-    }
-    const aliases = COLUMN_ALIASES[field] ?? [normalizeHeaderName(field)];
-    let found = '';
-    for (const alias of aliases) {
-      const match = normalizedHeaders.get(alias);
-      if (match) {
-        found = match;
-        break;
-      }
-    }
-    mapping[field] = found;
-  }
-  return mapping;
-}
-
-export function downloadCsvFile(filename: string, columns: readonly string[], rows: Record<string, unknown>[]) {
-  const escape = (val: unknown) => {
-    const s = val === null || val === undefined ? '' : String(val);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const lines = [columns.join(',')];
-  for (const r of rows) {
-    lines.push(columns.map(col => escape(r[col])).join(','));
-  }
-  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  triggerBlobDownload(filename, blob);
-}
-
-export function downloadJsonFile(filename: string, payload: unknown) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
-  triggerBlobDownload(filename, blob);
-}
-
-export function downloadWorkbookFile(
-  filename: string,
-  sheets: { name: string; rows: Record<string, unknown>[] }[],
-) {
-  const wb = XLSX.utils.book_new();
-  for (const sheet of sheets) {
-    const safeRows = sheet.rows.length > 0 ? sheet.rows : [{}];
-    const ws = XLSX.utils.json_to_sheet(safeRows);
-    XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31));
-  }
-  XLSX.writeFile(wb, filename);
-}
-
-function triggerBlobDownload(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
-/**
- * Calcula ticks legibles y espaciados uniformemente para ejes de gráficos SVG.
- */
-export function niceAxisBounds(values: number[], forceZeroMin = false, paddingRatio = 0.08): {
-  min: number;
-  max: number;
-  ticks: number[];
-} {
-  const valid = values.filter(Number.isFinite);
-  if (valid.length === 0) return { min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1] };
-
-  let rawMin = Math.min(...valid);
-  let rawMax = Math.max(...valid);
-  if (forceZeroMin && rawMin > 0) rawMin = 0;
-
-  if (Math.abs(rawMax - rawMin) < 1e-9) {
-    const pad = Math.max(0.5, Math.abs(rawMax) * 0.2);
-    rawMin = forceZeroMin ? Math.min(0, rawMin) : rawMin - pad;
-    rawMax = rawMax + pad;
-  } else {
-    const span = rawMax - rawMin;
-    rawMin = forceZeroMin ? Math.min(0, rawMin) : rawMin - span * paddingRatio;
-    rawMax = rawMax + span * paddingRatio;
-  }
-
-  const span = rawMax - rawMin;
-  const roughStep = span / 5;
-  const pow = Math.pow(10, Math.floor(Math.log10(roughStep)));
-  const frac = roughStep / pow;
-  const stepMult = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10;
-  const step = stepMult * pow;
-
-  const min = Math.floor(rawMin / step) * step;
-  const max = Math.ceil(rawMax / step) * step;
-  const ticks: number[] = [];
-  for (let v = min; v <= max + step * 0.001; v += step) {
-    ticks.push(Math.round(v * 1e6) / 1e6);
-  }
-  return { min, max, ticks };
 }
