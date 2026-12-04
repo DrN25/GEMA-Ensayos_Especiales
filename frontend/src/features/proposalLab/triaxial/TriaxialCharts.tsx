@@ -9,7 +9,6 @@ import {
   niceAxisBounds,
   seriesColor,
 } from '../charts/chartUtils';
-import { buttonClass } from '../proposalUtils';
 import {
   groupReadingsBySpecimen,
   type ProcessedTxReading,
@@ -146,23 +145,24 @@ function MohrCirclesPlotBody({
   }, [fit, xBounds.max]);
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-1 flex-col">
+      <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
           {circles.map(c => (
             <span
               key={c.row.probeta}
+              title={`${c.row.probeta} · σ3 = ${fmt2.format(c.row.sigma3_MPa)} MPa`}
               className={`inline-flex items-center gap-1.5 font-medium ${
                 c.row.incluir ? 'text-slate-200' : 'text-slate-400 line-through'
               }`}
             >
               <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
-              {c.row.probeta} ({fmt2.format(c.row.sigma3_MPa)} MPa)
+              {c.row.probeta}
             </span>
           ))}
         </div>
         {fit && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+          <div className="ml-auto flex flex-wrap items-center gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
             <span>c = {fmt2.format(fit.c)} MPa</span>
             <span>φ = {fmt2.format(fit.phi)}°</span>
             <span>R² = {fit.r2 !== null ? fmt3.format(fit.r2) : '—'}</span>
@@ -170,9 +170,10 @@ function MohrCirclesPlotBody({
         )}
       </div>
 
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${width} ${height}`}
+      <div className="flex flex-1 items-center">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-labelledby={titleId}
         className={svgClassName}
@@ -253,6 +254,9 @@ function MohrCirclesPlotBody({
                 y={toY(c.rad) - 6}
                 textAnchor="middle"
                 fill={c.color}
+                stroke="rgb(var(--navy-950))"
+                strokeWidth={3.5}
+                paintOrder="stroke"
                 className="text-[10px] font-bold"
               >
                 {c.row.probeta}
@@ -285,10 +289,11 @@ function MohrCirclesPlotBody({
         >
           Esfuerzo cortante τ (MPa)
         </text>
-      </svg>
+        </svg>
+      </div>
 
       {/* Franja fija sin saltos de diseño al pasar el cursor */}
-      <div className="flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
+      <div className="mt-auto flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
         <span className="inline-flex items-center gap-1.5 font-sans font-bold text-slate-200">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
@@ -332,21 +337,26 @@ export function TxMohrCirclesChart({
   const [fullscreen, setFullscreen] = useState(false);
 
   const controlsBar = (svgRef: React.RefObject<SVGSVGElement | null>, compact: boolean) => (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
       <button
         type="button"
         aria-pressed={equalScale}
+        title="Escala 1:1 (φ real)"
         onClick={() => setEqualScale(prev => !prev)}
-        className={buttonClass + (equalScale ? ' ring-1 ring-sky-500/40' : '')}
+        className={
+          'inline-flex h-8 items-center rounded-lg border border-navy-800 bg-navy-900 px-2.5 text-xs font-semibold text-slate-200 hover:bg-navy-850 ' +
+          (equalScale ? 'ring-1 ring-sky-500/40 text-sky-700 dark:text-sky-300' : '')
+        }
       >
-        {equalScale ? 'Escala 1:1 (φ real)' : 'Escala automática'}
+        {equalScale ? 'Escala 1:1' : 'Auto'}
       </button>
       <button
         type="button"
-        className="inline-flex items-center gap-1.5 rounded-lg border border-navy-800 bg-navy-900 px-2.5 py-2 text-xs font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
+        title="Exportar SVG"
+        className="inline-flex h-8 items-center gap-1 rounded-lg border border-navy-800 bg-navy-900 px-2.5 text-xs font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
         onClick={() => downloadSvgElement(svgRef.current, 'Circulos_Mohr_Triaxial.svg')}
       >
-        <Download size={13} aria-hidden="true" /> Exportar SVG
+        <Download size={13} aria-hidden="true" /> SVG
       </button>
       {compact && (
         <button
@@ -363,9 +373,9 @@ export function TxMohrCirclesChart({
   );
 
   return (
-    <article className="space-y-3 rounded-xl border border-navy-800 bg-navy-950 p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={titleId} className="text-sm font-bold text-slate-100">
+    <article className="flex h-full flex-col rounded-xl border border-navy-800 bg-navy-950 p-4 shadow-sm">
+      <div className="mb-3 flex min-h-8 flex-wrap items-start justify-between gap-2">
+        <h4 id={titleId} className="min-w-0 flex-1 text-sm font-bold leading-snug text-slate-100">
           Círculos de Mohr y envolvente Mohr-Coulomb
         </h4>
         {controlsBar(inlineSvgRef, true)}
@@ -376,7 +386,7 @@ export function TxMohrCirclesChart({
         fit={fit}
         equalScale={equalScale}
         titleId={titleId}
-        svgClassName="h-auto max-h-[25rem] w-full select-none"
+        svgClassName="h-[22rem] w-full select-none"
         svgRef={inlineSvgRef}
       />
 
@@ -469,8 +479,8 @@ function Sigma1Sigma3PlotBody({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div className="flex flex-1 flex-col">
+      <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-slate-300">
             <span className="h-2.5 w-2.5 rounded-full bg-sky-500" aria-hidden="true" />
@@ -484,16 +494,17 @@ function Sigma1Sigma3PlotBody({
           )}
         </div>
         {fit && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+          <div className="ml-auto flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
             <span>σ1 = {fmt2.format(fit.k)}·σ3 + {fmt2.format(fit.b)}</span>
             <span>R² = {fit.r2 !== null ? fmt3.format(fit.r2) : '—'}</span>
           </div>
         )}
       </div>
 
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${width} ${height}`}
+      <div className="flex flex-1 items-center">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-labelledby={titleId}
         className={svgClassName}
@@ -564,8 +575,12 @@ function Sigma1Sigma3PlotBody({
                 />
               )}
               <text
-                x={cx + 8}
-                y={cy - 6}
+                x={cx}
+                y={cy - 10}
+                textAnchor="middle"
+                stroke="rgb(var(--navy-950))"
+                strokeWidth={3.5}
+                paintOrder="stroke"
                 className={`text-[10px] font-bold ${p.row.incluir ? 'fill-slate-200' : 'fill-slate-400'}`}
               >
                 {p.row.probeta}
@@ -586,10 +601,11 @@ function Sigma1Sigma3PlotBody({
         >
           Esfuerzo principal mayor σ1 (MPa)
         </text>
-      </svg>
+        </svg>
+      </div>
 
       {/* Franja fija sin saltos de diseño al pasar el cursor */}
-      <div className="flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
+      <div className="mt-auto flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
         <span className="inline-flex items-center gap-1.5 font-sans font-bold text-slate-200">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
@@ -629,18 +645,19 @@ export function TxSigma1Sigma3Chart({
   const [fullscreen, setFullscreen] = useState(false);
 
   return (
-    <article className="space-y-3 rounded-xl border border-navy-800 bg-navy-950 p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={titleId} className="text-sm font-bold text-slate-100">
+    <article className="flex h-full flex-col rounded-xl border border-navy-800 bg-navy-950 p-4 shadow-sm">
+      <div className="mb-3 flex min-h-8 flex-wrap items-start justify-between gap-2">
+        <h4 id={titleId} className="min-w-0 flex-1 text-sm font-bold leading-snug text-slate-100">
           Envolvente en el plano σ1–σ3
         </h4>
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-navy-800 bg-navy-900 px-2.5 py-2 text-xs font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
+            title="Exportar SVG"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-navy-800 bg-navy-900 px-2.5 text-xs font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
             onClick={() => downloadSvgElement(inlineSvgRef.current, 'Ajuste_Sigma1_Sigma3_Triaxial.svg')}
           >
-            <Download size={13} aria-hidden="true" /> Exportar SVG
+            <Download size={13} aria-hidden="true" /> SVG
           </button>
           <button
             type="button"
@@ -658,7 +675,7 @@ export function TxSigma1Sigma3Chart({
         summaryRows={summaryRows}
         fit={fit}
         titleId={titleId}
-        svgClassName="h-auto max-h-[25rem] w-full select-none"
+        svgClassName="h-[22rem] w-full select-none"
         svgRef={inlineSvgRef}
       />
 
@@ -1004,7 +1021,7 @@ function TxCurvePlotBody({
       </svg>
 
       {/* Franja fija sin saltos de diseño al pasar el cursor */}
-      <div className="mt-2 flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
+      <div className="mt-auto flex h-9 items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-lg border border-navy-800/80 bg-navy-900/60 px-3 font-mono text-[11px] tabular-nums">
         <span className="inline-flex items-center gap-1.5 font-sans font-bold text-slate-200">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
@@ -1058,15 +1075,16 @@ function TxSingleCurveCard({
   const config = TX_CURVE_CONFIGS[kind];
 
   return (
-    <article className="flex flex-col rounded-xl border border-navy-800 bg-navy-950 p-3.5 shadow-sm">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h5 id={titleId} className="text-xs font-bold tracking-tight text-slate-100 sm:text-sm">
+    <article className="flex h-full flex-col rounded-xl border border-navy-800 bg-navy-950 p-3.5 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <h5 id={titleId} className="min-w-0 flex-1 text-xs font-bold leading-snug tracking-tight text-slate-100 sm:text-sm">
           {config.title}
         </h5>
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-md border border-navy-800 bg-navy-900 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
+            title="Exportar SVG"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-navy-800 bg-navy-900 px-2 text-[11px] font-semibold text-slate-300 hover:bg-navy-850 hover:text-slate-100"
             onClick={() => downloadSvgElement(inlineSvgRef.current, `${kind}_triaxial.svg`)}
           >
             <Download size={12} aria-hidden="true" /> SVG
@@ -1135,7 +1153,7 @@ export function TxCurvesDeck({
   const [hiddenSpecimens, setHiddenSpecimens] = useState<Set<string>>(new Set());
   const [hoveredSpecimen, setHoveredSpecimen] = useState<string | null>(null);
   const [focusedView, setFocusedView] = useState<'all' | 'sigma1_t' | 'q_eps_a'>('all');
-  const [showComplementary, setShowComplementary] = useState(false);
+  const [showComplementary, setShowComplementary] = useState(true);
 
   const hasAnyLatOrDisp = useMemo(
     () => readings.some(r => r.despl_axial_mm !== null || r.deform_lateral_pct !== null),

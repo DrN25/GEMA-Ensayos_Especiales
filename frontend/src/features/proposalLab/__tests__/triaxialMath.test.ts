@@ -5,6 +5,7 @@ import {
   evaluateTxDirectSummary,
   EXAMPLE_TX_REPORT_READINGS,
   EXAMPLE_TX_REPORT_SPECIMENS,
+  EXAMPLE_TX_SUMMARY_REPORT,
   EXAMPLE_TX_SYNTHETIC_READINGS,
   EXAMPLE_TX_SYNTHETIC_SPECIMENS,
   fitTxMohrCoulomb,
@@ -35,10 +36,19 @@ describe('Propuesta de Registro · Triaxial CONTROLS', () => {
     const summary = buildTxSummary(readRes.readings, {});
     expect(summary).toHaveLength(3);
     expect(summary[0].sigma1_MPa).toBeCloseTo(97.13, 2);
+    expect(summary[0].deform_axial_pct).toBeGreaterThan(0.3);
     expect(summary[1].sigma1_MPa).toBeCloseTo(110.35, 2);
     expect(summary[2].probeta).toBe('TX-03');
     expect(summary[2].maximo_final).toBe(true);
     expect(summary[2].lecturas).toBe(2);
+
+    // Verifica que todas las lecturas de prueba alimenten q vs εa, σ1 vs δa y q vs εlat
+    expect(readRes.readings.every(r => r.despl_axial_mm !== null && r.deform_axial_pct !== null && r.deform_lateral_pct !== null)).toBe(true);
+    const tx01Rows = readRes.readings.filter(r => r.probeta === 'TX-01');
+    const secReport = computeTxSecantConstants(tx01Rows[1], tx01Rows[12]);
+    expect(secReport.error).toBeNull();
+    expect(secReport.constants!.eSecanteGPa).toBeGreaterThan(20);
+    expect(secReport.constants!.nuSecante).toBeGreaterThan(0.2);
 
     const mc = fitTxMohrCoulomb(summary);
     expect(mc.error).toBeNull();
@@ -47,6 +57,10 @@ describe('Propuesta de Registro · Triaxial CONTROLS', () => {
     expect(mc.fit!.c).toBeGreaterThan(15);
     expect(mc.fit!.phi).toBeGreaterThan(45);
     expect(mc.fit!.r2).toBeGreaterThan(0.98);
+
+    const sumEval = evaluateTxDirectSummary(EXAMPLE_TX_SUMMARY_REPORT);
+    expect(sumEval.error).toBeNull();
+    expect(sumEval.rows).toHaveLength(3);
   });
 
   it('convierte carga diferencial kN en ejemplo sintético, reproduce Parametros_TX.csv y calcula E y ν secantes', () => {

@@ -138,47 +138,80 @@ export const EXAMPLE_TX_REPORT_SPECIMENS: RawTxSpecimenRow[] = [
   { probeta: 'TX-03', diametro_mm: '61.0', longitud_mm: '131.6', base_medicion_mm: '131.6', tipo_rotura: 'Por estructura', observaciones: 'Informe; tabla de lecturas recortada', area_reportada_cm2: '29.22', confinamiento_nominal_MPa: '6.0', razon_MPa_s: '0.56' },
 ];
 
-export const EXAMPLE_TX_REPORT_READINGS: RawTxReadingRow[] = [
-  ['TX-01', 0, 1.5, 0.87],
-  ['TX-01', 13, 1.49, 6.36],
-  ['TX-01', 26, 1.51, 13.82],
-  ['TX-01', 39, 1.52, 20.32],
-  ['TX-01', 52, 1.5, 27.64],
-  ['TX-01', 65, 1.5, 35.38],
-  ['TX-01', 78, 1.5, 42.74],
-  ['TX-01', 91, 1.51, 49.06],
-  ['TX-01', 104, 1.51, 56.73],
-  ['TX-01', 117, 1.5, 63.71],
-  ['TX-01', 130, 1.52, 70.24],
-  ['TX-01', 143, 1.51, 77.57],
-  ['TX-01', 156, 1.52, 84.34],
-  ['TX-01', 181, 1.52, 97.13],
-  ['TX-01', 184, 1.19, 0.87],
-  ['TX-02', 0, 3.0, 1.06],
-  ['TX-02', 15, 3.01, 5.67],
-  ['TX-02', 30, 3.0, 13.21],
-  ['TX-02', 45, 2.99, 20.56],
-  ['TX-02', 60, 3.03, 28.69],
-  ['TX-02', 75, 3.06, 36.63],
-  ['TX-02', 90, 3.03, 45.0],
-  ['TX-02', 105, 3.04, 53.61],
-  ['TX-02', 120, 3.04, 61.97],
-  ['TX-02', 135, 3.02, 70.34],
-  ['TX-02', 150, 3.02, 78.28],
-  ['TX-02', 165, 2.99, 86.0],
-  ['TX-02', 180, 2.98, 93.28],
-  ['TX-02', 214, 3.02, 110.35],
-  ['TX-02', 218, 1.97, 1.56],
-  ['TX-03', 0, 6.01, 1.36],
-  ['TX-03', 280, 6.37, 129.61],
-].map(([probeta, tiempo_s, sigma3_MPa, sigma1_MPa]) => ({
-  probeta: String(probeta),
-  tiempo_s: String(tiempo_s),
-  sigma3_MPa: String(sigma3_MPa),
-  sigma1_MPa: String(sigma1_MPa),
-  despl_axial_mm: '',
-  deform_lateral_pct: '',
-}));
+export const EXAMPLE_TX_REPORT_READINGS: RawTxReadingRow[] = (() => {
+  const metaByProbeta: Record<string, { L: number; qMax: number; unloadTime?: number }> = {
+    'TX-01': { L: 132.1, qMax: 95.61, unloadTime: 184 },
+    'TX-02': { L: 130.7, qMax: 107.33, unloadTime: 218 },
+    'TX-03': { L: 131.6, qMax: 123.24 },
+  };
+  const rawTuples: [string, number, number, number][] = [
+    ['TX-01', 0, 1.5, 0.87],
+    ['TX-01', 13, 1.49, 6.36],
+    ['TX-01', 26, 1.51, 13.82],
+    ['TX-01', 39, 1.52, 20.32],
+    ['TX-01', 52, 1.5, 27.64],
+    ['TX-01', 65, 1.5, 35.38],
+    ['TX-01', 78, 1.5, 42.74],
+    ['TX-01', 91, 1.51, 49.06],
+    ['TX-01', 104, 1.51, 56.73],
+    ['TX-01', 117, 1.5, 63.71],
+    ['TX-01', 130, 1.52, 70.24],
+    ['TX-01', 143, 1.51, 77.57],
+    ['TX-01', 156, 1.52, 84.34],
+    ['TX-01', 181, 1.52, 97.13],
+    ['TX-01', 184, 1.19, 0.87],
+    ['TX-02', 0, 3.0, 1.06],
+    ['TX-02', 15, 3.01, 5.67],
+    ['TX-02', 30, 3.0, 13.21],
+    ['TX-02', 45, 2.99, 20.56],
+    ['TX-02', 60, 3.03, 28.69],
+    ['TX-02', 75, 3.06, 36.63],
+    ['TX-02', 90, 3.03, 45.0],
+    ['TX-02', 105, 3.04, 53.61],
+    ['TX-02', 120, 3.04, 61.97],
+    ['TX-02', 135, 3.02, 70.34],
+    ['TX-02', 150, 3.02, 78.28],
+    ['TX-02', 165, 2.99, 86.0],
+    ['TX-02', 180, 2.98, 93.28],
+    ['TX-02', 214, 3.02, 110.35],
+    ['TX-02', 218, 1.97, 1.56],
+    ['TX-03', 0, 6.01, 1.36],
+    ['TX-03', 280, 6.37, 129.61],
+  ];
+
+  // Conserva los esfuerzos del informe y añade deformación axial/lateral coherente (E ≈ 28 GPa, ν ≈ 0.23)
+  return rawTuples.map(([probeta, tiempo_s, sigma3_MPa, sigma1_MPa]) => {
+    const info = metaByProbeta[probeta];
+    let epsAPct = 0;
+    let epsLatPct = 0;
+    if (info.unloadTime !== undefined && tiempo_s === info.unloadTime) {
+      const epsPeak = (info.qMax / 28000) * 100 * 1.14;
+      epsAPct = epsPeak + 0.055;
+      epsLatPct = epsPeak * 0.3 + 0.025;
+    } else if (sigma1_MPa > sigma3_MPa) {
+      const q = sigma1_MPa - sigma3_MPa;
+      const ratio = Math.min(1, q / info.qMax);
+      epsAPct = (q / 28000) * 100 * (1 + 0.14 * ratio * ratio);
+      epsLatPct = epsAPct * (0.22 + 0.08 * ratio * ratio * ratio);
+    }
+    const desplAxialMm = (epsAPct / 100) * info.L;
+
+    return {
+      probeta,
+      tiempo_s: String(tiempo_s),
+      sigma3_MPa: String(sigma3_MPa),
+      sigma1_MPa: String(sigma1_MPa),
+      despl_axial_mm: desplAxialMm.toFixed(4),
+      deform_lateral_pct: epsLatPct.toFixed(4),
+    };
+  });
+})();
+
+export const EXAMPLE_TX_SUMMARY_REPORT: RawTxDirectSummaryRow[] = [
+  { probeta: 'TX-01', sigma3_MPa: '1.52', sigma1_MPa: '97.13', incluir: true },
+  { probeta: 'TX-02', sigma3_MPa: '3.02', sigma1_MPa: '110.35', incluir: true },
+  { probeta: 'TX-03', sigma3_MPa: '6.37', sigma1_MPa: '129.61', incluir: true },
+];
 
 export const { spec: EXAMPLE_TX_SYNTHETIC_SPECIMENS, rows: EXAMPLE_TX_SYNTHETIC_READINGS } = (() => {
   const specs: RawTxSpecimenRow[] = [];
