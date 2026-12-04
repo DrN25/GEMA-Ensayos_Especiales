@@ -1,10 +1,74 @@
 import { useState, type ReactNode } from 'react';
-import { Eraser, FlaskConical, Plus, Trash2 } from 'lucide-react';
+import { Eraser, FlaskConical, Minus, Plus, Trash2 } from 'lucide-react';
 import { applyExample, clearedRow, rowHasMeasurements, type AssayExample } from './examples';
 import type { ProposalAssay, ProposalColumn, ProposalRow } from './formats';
+import { buttonClass, fieldClass, proposalNumber, sanitizeDecimal6_2 } from './proposalUtils';
 
-export const fieldClass = 'w-full min-w-0 rounded-lg border border-navy-800 bg-navy-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none disabled:opacity-60';
-export const buttonClass = 'inline-flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-400 hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50';
+export function StepperDecimalInput({
+  id,
+  label,
+  value,
+  step = 1,
+  placeholder = '0.00',
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  step?: number;
+  placeholder?: string;
+  onChange: (next: string) => void;
+}) {
+  const stepValue = (delta: number) => {
+    const parsed = proposalNumber(value);
+    const current = parsed !== null ? parsed : 0;
+    const next = Math.min(999999.99, Math.max(0, Math.round((current + delta) * 100) / 100));
+    onChange(next.toFixed(2));
+  };
+
+  return (
+    <div className="flex min-w-0 items-stretch overflow-hidden rounded-lg border border-navy-800 bg-navy-950 focus-within:border-sky-500">
+      <button
+        type="button"
+        aria-label={'Disminuir ' + label}
+        onClick={event => stepValue(event.shiftKey ? -0.1 : -step)}
+        className="flex w-9 shrink-0 items-center justify-center border-r border-navy-800 bg-navy-900 text-slate-300 transition-colors hover:bg-navy-850 hover:text-slate-100 focus-visible:bg-sky-500/15 focus-visible:outline-none"
+      >
+        <Minus size={14} aria-hidden="true" />
+      </button>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={event => {
+          const sanitized = sanitizeDecimal6_2(event.target.value);
+          if (sanitized !== null) onChange(sanitized);
+        }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            stepValue(event.shiftKey ? 0.1 : step);
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            stepValue(event.shiftKey ? -0.1 : -step);
+          }
+        }}
+        className="w-full min-w-0 bg-transparent px-2.5 py-2 text-right font-mono text-sm tabular-nums text-slate-100 placeholder:text-slate-500 focus:outline-none"
+      />
+      <button
+        type="button"
+        aria-label={'Aumentar ' + label}
+        onClick={event => stepValue(event.shiftKey ? 0.1 : step)}
+        className="flex w-9 shrink-0 items-center justify-center border-l border-navy-800 bg-navy-900 text-slate-300 transition-colors hover:bg-navy-850 hover:text-slate-100 focus-visible:bg-sky-500/15 focus-visible:outline-none"
+      >
+        <Plus size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 export function ProposalField({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -14,14 +78,6 @@ export function ProposalField({ label, hint, children }: { label: string; hint?:
       {hint && <span className="block text-[11px] leading-snug text-slate-400">{hint}</span>}
     </label>
   );
-}
-
-export function proposalNumber(value: string | boolean | undefined) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const normalized = value.trim().replace(',', '.');
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function ColumnInput({ column, value, onChange }: {

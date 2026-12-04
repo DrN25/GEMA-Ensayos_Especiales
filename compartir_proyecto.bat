@@ -64,7 +64,12 @@ cd ..
 echo OK: Dependencias instaladas y listas.
 echo.
 
-:: 3. Iniciar script principal de Cloudflare y automatizacion
+:: 3. Asegurar JWT_SECRET_KEY en backend\.env sin sobrescribir configuracion existente
+set "PY_CMD=python"
+if exist backend\venv\Scripts\python.exe set "PY_CMD=backend\venv\Scripts\python.exe"
+%PY_CMD% -c "import pathlib, secrets; p = pathlib.Path('backend/.env'); lines = p.read_text(encoding='utf-8').splitlines() if p.exists() else []; has_key = any(l.strip().startswith('JWT_SECRET_KEY=') and l.split('=', 1)[1].strip().strip('\"' + chr(39)) for l in lines if not l.strip().startswith('#')); p.write_text('\n'.join([l for l in lines if not l.strip().startswith('JWT_SECRET_KEY=')] + ['JWT_SECRET_KEY=' + secrets.token_urlsafe(48)]) + '\n', encoding='utf-8') if not has_key else None"
+
+:: 4. Iniciar script principal de Cloudflare y automatizacion
 echo [3/3] Iniciando orquestador de tunel y servidores...
 if exist backend\venv\Scripts\python.exe (
     backend\venv\Scripts\python.exe compartir.py

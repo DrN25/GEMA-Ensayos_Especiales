@@ -57,7 +57,12 @@ cd ..
 echo OK: Dependencias instaladas y listas.
 echo.
 
-:: 3. Liberar puertos 5175 y 8002 si estuvieran en uso
+:: 3. Asegurar JWT_SECRET_KEY en backend\.env sin sobrescribir configuracion existente
+set "PY_CMD=python"
+if exist backend\venv\Scripts\python.exe set "PY_CMD=backend\venv\Scripts\python.exe"
+%PY_CMD% -c "import pathlib, secrets; p = pathlib.Path('backend/.env'); lines = p.read_text(encoding='utf-8').splitlines() if p.exists() else []; has_key = any(l.strip().startswith('JWT_SECRET_KEY=') and l.split('=', 1)[1].strip().strip('\"' + chr(39)) for l in lines if not l.strip().startswith('#')); p.write_text('\n'.join([l for l in lines if not l.strip().startswith('JWT_SECRET_KEY=')] + ['JWT_SECRET_KEY=' + secrets.token_urlsafe(48)]) + '\n', encoding='utf-8') if not has_key else None"
+
+:: 4. Liberar puertos 5175 y 8002 si estuvieran en uso
 echo [3/3] Liberando puertos 5175 y 8002 e iniciando servidores...
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :5175 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8002 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1

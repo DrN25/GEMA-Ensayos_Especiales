@@ -4,6 +4,7 @@ app/routers/ensayos.py — Endpoints paginados de alta velocidad para Registro y
 Soporta filtros multidimensionales en servidor, batch upsert seguro (cero borrado destructivo) y exportación.
 """
 from decimal import Decimal
+from math import isfinite
 from typing import Optional, List, Dict, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -173,6 +174,15 @@ _ASSAY_SERIES = {
 }
 
 
+def _nonblank_text(column):
+    return func.nullif(func.ltrim(func.rtrim(column)), literal_column("''"))
+
+
+def _classified_assay_type(kind):
+    label = func.lower(kind)
+    return case(_ASSAY_SERIES, value=label, else_=label)
+
+
 def _summary_sample_key(db: Session, code, kind):
     trimmed = func.rtrim(code)
     if db.get_bind().dialect.name == "mssql":
@@ -199,8 +209,7 @@ def _summary_sample_key(db: Session, code, kind):
 
 
 def _count_assays_by_type(db: Session, identified_assays):
-    kind = func.lower(identified_assays.c.tipo)
-    label = case(_ASSAY_SERIES, value=kind, else_=kind)
+    label = _classified_assay_type(identified_assays.c.tipo)
     # Group the classified column so SQL Server sees one CASE with one set of bound parameters.
     classified = db.query(identified_assays.c.codigo, label.label("tipo")).subquery()
     rows = db.query(
@@ -262,7 +271,7 @@ def get_ensayos_summary(
 ):
     maestro = models.RegistroMaestro
     code = maestro.codigo_muestra
-    kind = func.nullif(func.ltrim(func.rtrim(maestro.tipo_ensayo)), literal_column("''"))
+    kind = _nonblank_text(maestro.tipo_ensayo)
     identified = db.query(
         _summary_sample_key(db, code, kind).label("codigo"), kind.label("tipo"),
         maestro.idd, maestro.campana, maestro.laboratorio,
@@ -278,6 +287,137 @@ def get_ensayos_summary(
         "por_laboratorio": _stacked_assay_distribution(db, identified, identified.c.laboratorio),
         "por_tipo": _count_assays_by_type(db, identified),
         "recent": _recent_ensayos(db),
+    }
+
+
+@router.get("/verificar/sondajes", response_model=list[str])
+def search_verification_boreholes(
+    q: str = Query("", max_length=100),
+    db: Session = Depends(get_db),
+):
+    code = _nonblank_text(models.RegistroMaestro.sondaje)
+    code_key = func.lower(code)
+    suggestions = db.query(func.min(code).label("sondaje")).filter(code.isnot(None))
+    if q.strip():
+        suggestions = suggestions.filter(code_key.contains(q.strip().lower(), autoescape=True))
+    results = suggestions.group_by(code_key).order_by("sondaje").limit(25).all()
+    return [row.sondaje for row in results]
+
+
+def _matches_verification_borehole(sondaje: str):
+    return func.lower(_nonblank_text(models.RegistroMaestro.sondaje)) == sondaje.strip().lower()
+
+
+def _verification_sample_key(db: Session, kind):
+    code = models.RegistroMaestro.codigo_muestra
+    return case((_nonblank_text(code).isnot(None), _summary_sample_key(db, code, kind)))
+
+
+@router.get("/verificar/perfil", response_model=schemas.AssayProfileResponse)
+def get_verification_profile(
+    sondaje: str = Query(min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
+    maestro = models.RegistroMaestro
+    kind = _nonblank_text(maestro.tipo_ensayo)
+    rows = db.query(
+        _verification_sample_key(db, kind).label("codigo"),
+        _classified_assay_type(kind).label("tipo_clave"),
+        maestro.desde, maestro.hasta,
+        _nonblank_text(maestro.lito1).label("lito1"),
+        _nonblank_text(maestro.lito2).label("lito2"),
+        _nonblank_text(maestro.lito3).label("lito3"),
+    ).filter(
+        _matches_verification_borehole(sondaje),
+        maestro.desde >= 0,
+        maestro.hasta > maestro.desde,
+    ).distinct().order_by("codigo", "tipo_clave", maestro.desde, maestro.hasta).yield_per(500)
+
+    deepest = None
+    by_assay: dict[tuple[str, str | None], list[schemas.AssayProfileInterval]] = {}
+    for row in rows:
+        if not (isfinite(row.desde) and isfinite(row.hasta)):
+            continue
+
+        deepest = max(deepest or 0.0, row.hasta)
+        if row.codigo is None:
+            continue
+
+        lithology = " / ".join(part for part in (row.lito1, row.lito2, row.lito3) if part)
+        intervals = by_assay.setdefault((row.codigo, row.tipo_clave), [])
+        if intervals and row.desde <= intervals[-1].hasta:
+            interval = intervals[-1]
+            interval.hasta = max(interval.hasta, row.hasta)
+            if lithology and lithology not in interval.litologias:
+                interval.litologias.append(lithology)
+        else:
+            intervals.append(schemas.AssayProfileInterval(
+                codigo=row.codigo, tipo_clave=row.tipo_clave, desde=row.desde, hasta=row.hasta,
+                litologias=[lithology] if lithology else [],
+            ))
+
+    return schemas.AssayProfileResponse(
+        profundidad_total=deepest,
+        intervalos=sorted(
+            (interval for intervals in by_assay.values() for interval in intervals),
+            key=lambda interval: (interval.desde, interval.hasta, interval.codigo, interval.tipo_clave or ""),
+        ),
+    )
+
+
+@router.get("/verificar", response_model=schemas.AssayVerificationResponse)
+def get_assay_verification(
+    sondaje: str = Query(min_length=1, max_length=100),
+    tipo: str | None = Query(None, max_length=100),
+    codigo_ensayo: str | None = Query(None, min_length=1, max_length=150),
+    tipo_seleccion: str | None = Query(None, max_length=100),
+    pagina: int = Query(1, ge=1),
+    db: Session = Depends(get_db),
+):
+    maestro = models.RegistroMaestro
+    kind = _nonblank_text(maestro.tipo_ensayo)
+    classified = _classified_assay_type(kind).label("tipo_clave")
+    matching_hole = _matches_verification_borehole(sondaje)
+
+    types = db.query(classified).filter(matching_hole).distinct().order_by("tipo_clave").all()
+    project = _nonblank_text(maestro.proyecto)
+    recorded_project = db.query(project).filter(matching_hole, project.isnot(None)).order_by(
+        maestro.idd.desc()
+    ).limit(1).scalar()
+
+    rows = db.query(maestro, classified).filter(matching_hole)
+    if tipo is not None:
+        rows = rows.filter(classified == tipo if tipo else classified.is_(None))
+
+    count_key = _verification_sample_key(db, kind)
+    total_rows, total_assays = rows.with_entities(func.count(maestro.idd), func.count(count_key.distinct())).one()
+    table_rows = total_rows
+    if codigo_ensayo is not None:
+        rows = rows.filter(count_key == codigo_ensayo)
+        if tipo_seleccion is not None:
+            rows = rows.filter(classified == tipo_seleccion if tipo_seleccion else classified.is_(None))
+        table_rows = rows.with_entities(func.count(maestro.idd)).scalar()
+
+    page_size = 25
+    pages = max(1, (table_rows + page_size - 1) // page_size)
+    pagina = min(pagina, pages)
+
+    records = rows.order_by(
+        case((maestro.desde.is_(None), 1), else_=0), maestro.desde,
+        case((maestro.hasta.is_(None), 1), else_=0), maestro.hasta, maestro.idd,
+    ).offset((pagina - 1) * page_size).limit(page_size).all()
+
+    return {
+        "proyecto": recorded_project,
+        "tipos": [row.tipo_clave for row in types],
+        "total_ensayos": total_assays,
+        "total_filas": total_rows,
+        "pagina": pagina,
+        "paginas": pages,
+        "filas": [
+            {**schemas.RegistroMaestroResponse.model_validate(record).model_dump(), "tipo_clave": assay_type}
+            for record, assay_type in records
+        ],
     }
 
 

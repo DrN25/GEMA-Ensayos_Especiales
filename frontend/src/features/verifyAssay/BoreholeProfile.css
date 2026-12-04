@@ -1,0 +1,70 @@
+.assay-profile-mark {
+  cursor: pointer;
+  outline: none;
+}
+
+.assay-depth-segment {
+  cursor: zoom-in;
+  outline: none;
+}
+
+.assay-profile-mark[data-muted="true"] {
+  opacity: 0.32;
+}
+
+.assay-profile-mark[data-muted="true"][data-active="true"] {
+  opacity: 0.7;
+}
+
+.assay-profile-guide {
+  stroke-width: 0.85;
+}
+
+.assay-profile-band,
+.assay-profile-guide {
+  transition: filter 160ms ease-out, stroke-width 160ms ease-out;
+}
+
+.assay-profile-mark[data-active="true"] .assay-profile-band {
+  filter: brightness(1.18);
+}
+
+.assay-profile-mark[aria-pressed="true"] .assay-profile-guide,
+.assay-profile-mark[data-active="true"] .assay-profile-guide {
+  stroke-width: 1.6;
+}
+
+.assay-profile-mark[data-active="true"] .assay-profile-code {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assay-profile-band,
+  .assay-profile-guide {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assay-profile-mark {
+    transition: opacity 160ms ease-out;
+  }
+
+  .assay-profile-tooltip {
+    animation: assay-profile-tooltip-appear 150ms ease-out both;
+  }
+
+  .assay-profile-marks {
+    animation: assay-profile-appear 230ms ease-out both;
+  }
+}
+
+@keyframes assay-profile-tooltip-appear {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes assay-profile-appear {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}

@@ -18,34 +18,25 @@ const zip = (keys: Record<string, (number | string)[]>, extra: ProposalRow = {})
   });
 };
 
-const UNI = 'UNI (LGM)';
+const CONTROLS = 'CONTROLS';
 
 const EXAMPLES: Record<string, Record<string, AssayExample>> = {
-  [UNI]: {
-    UCS: { label: 'Ejemplo UCS UNI', source: 'Informe UNI (LGM), compresión uniaxial', mode: 'replace', rows: [{ d: '6.1', h: '12.58', p: '206', rotura: '3 Corte por discontinuidad' }] },
-    CE: { label: 'Ejemplo CE UNI', source: 'Informe UNI (LGM), constantes elásticas', mode: 'replace', rows: [{ d: '6.05', h: '13.12', p: '279.85', e: '21.23', nu: '0.26', rotura: '1 Corte plano diagonal' }] },
+  [CONTROLS]: {
+    UCS: { label: 'Ejemplo UCS', source: 'Referencia de compresión uniaxial', mode: 'replace', rows: [{ d: '6.1', h: '12.58', p: '206', rotura: '3 Corte por discontinuidad' }] },
+    CE: { label: 'Ejemplo CE', source: 'Referencia de constantes elásticas', mode: 'replace', rows: [{ d: '6.05', h: '13.12', p: '279.85', e: '21.23', nu: '0.26', rotura: '1 Corte plano diagonal' }] },
     TI: {
-      label: 'Ejemplo TI UNI',
-      source: 'Informe UNI (LGM), tracción indirecta',
+      label: 'Ejemplo TI',
+      source: 'Referencia de tracción indirecta',
       mode: 'replace',
       rows: zip({ probeta: [1, 2, 3, 4, 5], d: [6.1, 6.1, 6.1, 6.1, 6.1], t: [3.53, 3.54, 3.48, 3.5, 3.59], p: [40.31, 38.4, 40.16, 41.5, 40.4] }, { excluir: false }),
     },
     TX: {
-      label: 'Ejemplo TX UNI',
-      source: 'Informe UNI (LGM), compresión triaxial',
+      label: 'Ejemplo TX',
+      source: 'Referencia de compresión triaxial',
       mode: 'replace',
       rows: zip({ d: [6.09, 6.09, 6.09], h: [12.45, 12.63, 12.55], s3: [6, 8, 12], s1: [135.6, 148.2, 170.9] }, { p: '', excluir: false }),
     },
-    CD: {
-      label: 'Ejemplo CD UNI',
-      source: 'Informe UNI (LGM), corte directo',
-      mode: 'replace',
-      rows: zip({ sn: [0.63, 1.26, 1.89, 2.52, 3.15], tau: [0.43, 0.76, 1.09, 1.42, 1.74] }, { excluir: false }),
-    },
-    PF: { label: 'Ejemplo PF UNI', source: 'Informe UNI (LGM), propiedades físicas', mode: 'replace', rows: [{ probeta: '1', m_nat: '250', m_seca: '248', m_sat: '252', m_sum: '155', vol: '' }] },
-  },
-  Geomec: {
-    TI: { label: 'Ejemplo de verificación (README: TI Geomec)', source: 'README: d 60.8 mm, h 31.1 mm, P 29.89 kN', mode: 'first-row', rows: [{ d: '60.8', t: '31.1', p: '29.89' }] },
+    PF: { label: 'Ejemplo PF', source: 'Referencia de propiedades físicas', mode: 'replace', rows: [{ probeta: '1', m_nat: '250', m_seca: '248', m_sat: '252', m_sum: '155', vol: '' }] },
   },
 };
 

@@ -37,6 +37,7 @@ const MODULE_LABELS: Record<string, string> = {
   usuarios: 'Gestión de usuarios',
   distribucion: 'Filtro por ensayo',
   registro_maestro: 'Registro Maestro',
+  verificar_ensayo: 'Verificar Ensayo',
   registro_ensayos: 'Registro de Ensayos',
   propuesta_registro: 'Propuesta de Registro',
   ucs: 'Compresión Uniaxial (UCS)',
@@ -76,7 +77,8 @@ export default function TopBar({
   const isRegistration = currentTab === 'registro_ensayos' || currentTab === 'propuesta_registro';
   const isUsersPage = currentTab === 'usuarios';
   const isQualityControl = currentTab === 'revision_excel' || currentTab === 'auditoria_ensayos' || currentTab === 'carga_revision';
-  const isModified = !isQualityControl && !isUsersPage && !isRegistration && checkModuleModified(currentTab);
+  const isVerification = currentTab === 'verificar_ensayo';
+  const isModified = !isQualityControl && !isUsersPage && !isRegistration && !isVerification && checkModuleModified(currentTab);
 
   return (
     <header className="min-h-16 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 md:px-6 py-2 border-b border-navy-800 bg-navy-950/40 backdrop-blur z-10 shrink-0 select-none text-left">
@@ -181,7 +183,7 @@ export default function TopBar({
         )}
 
         {/* Save Controls */}
-        {!isQualityControl && !isUsersPage && !isRegistration && currentTab !== 'reportes' && currentTab !== 'dashboard' && (
+        {!isQualityControl && !isUsersPage && !isRegistration && !isVerification && currentTab !== 'reportes' && currentTab !== 'dashboard' && (
           <div className="relative shrink-0">
             {isTestModule ? (
               <div className="inline-flex rounded-lg shadow-sm border border-navy-800 bg-navy-900">

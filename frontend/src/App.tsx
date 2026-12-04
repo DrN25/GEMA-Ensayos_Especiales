@@ -11,6 +11,7 @@ import RegistroEnsayosPage from './components/RegistroEnsayosPage';
 import ProyectosPage from './components/ProyectosPage';
 import Reportes from './components/Reportes';
 import AssayAudit from './features/assayAudit/AssayAudit';
+import VerifyAssay from './features/verifyAssay/VerifyAssay';
 import ExcelReview from './features/revisionExcel/ExcelReview';
 import CargaRevision from './features/cargaRevision/CargaRevision';
 import NotificationItem from './components/NotificationItem';
@@ -1002,6 +1003,7 @@ export default function App() {
           {currentTab === 'revision_excel' && <ExcelReview />}
           {currentTab === 'carga_revision' && <CargaRevision />}
           {currentTab === 'auditoria_ensayos' && <AssayAudit />}
+          {currentTab === 'verificar_ensayo' && <VerifyAssay />}
         </main>
       </div>
 

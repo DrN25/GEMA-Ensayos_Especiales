@@ -2,8 +2,8 @@ import { useState } from 'react';
 import {
   LayoutDashboard,
   Database,
-  ClipboardPlus,
   ClipboardCheck,
+  Search,
   FileText,
   FileSpreadsheet,
   FileUp,
@@ -17,8 +17,6 @@ import {
   ChevronRight,
   Sun,
   Moon,
-  BarChart2,
-  FolderLock,
   Users,
   X,
   Cylinder,
@@ -73,7 +71,8 @@ export default function Sidebar({
     {
       category: 'ENSAYOS ESPECIALES',
       items: [
-        { id: 'registro_ensayos', label: 'Registro de Ensayos', icon: ClipboardPlus },
+        { id: 'verificar_ensayo', label: 'Verificar Ensayo', icon: Search },
+        // { id: 'registro_ensayos', label: 'Registro de Ensayos', icon: ClipboardPlus },
         { id: 'propuesta_registro', label: 'Propuesta de Registro', icon: FileText },
         { id: 'distribucion', label: 'Filtro por ensayo', icon: ListFilter },
         { id: 'registro_maestro', label: 'Registro Maestro', icon: Database }
@@ -124,7 +123,7 @@ export default function Sidebar({
       >
         <div className="w-64 flex flex-col h-full shrink-0">
           {/* Brand Header */}
-          <div className="p-4 border-b border-navy-800/80 flex items-center justify-between shrink-0">
+          <div className="p-4 border-b border-navy-800/80 flex items-center justify-between gap-2 shrink-0">
             <div
               onClick={() => handleSelectTab('dashboard')}
               className="flex items-center gap-2.5 cursor-pointer group min-w-0"
@@ -132,19 +131,14 @@ export default function Sidebar({
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 via-indigo-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-sky-500/20 group-hover:scale-105 transition-transform shrink-0">
                 <Cylinder className="w-5 h-5 text-white" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h1 className="font-black text-xs tracking-widest text-slate-100 uppercase truncate">
-                    GEMA SIGEG
-                  </h1>
-                  <span className="sidebar-version sidebar-accent text-[9px] px-1 py-0.2 rounded font-mono font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0">
-                    2.0
-                  </span>
-                </div>
-                <p className="sidebar-accent text-[10px] text-sky-400 font-extrabold uppercase tracking-wider truncate mt-0.5">
-                  Ensayos Especiales
-                </p>
-              </div>
+              <h1 className="min-w-0 uppercase leading-none">
+                <span className="block font-black text-xs tracking-widest text-slate-100">
+                  Ensayos
+                </span>
+                <span className="sidebar-accent block text-[10px] font-extrabold tracking-wider text-sky-400 mt-1">
+                  Especiales
+                </span>
+              </h1>
             </div>
 
             {/* Header Right: Sun/Moon Toggle & Mobile Close */}

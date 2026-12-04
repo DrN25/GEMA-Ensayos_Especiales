@@ -1,29 +1,61 @@
 import { useState } from 'react';
 import { Calculator, CircleAlert, FileText, Save } from 'lucide-react';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
+import DirectShearWorkspace from './corteDirecto/DirectShearWorkspace';
+import TriaxialWorkspace from './triaxial/TriaxialWorkspace';
 import { getExample } from './examples';
-import { initialProposalRows, proposalAssays, proposalDefaults, proposalFormat, proposalLabs,
-  type ProposalAssay, type ProposalColumn, type ProposalFormat, type ProposalLab, type ProposalRow } from './formats';
-import { buttonClass, ColumnInput, fieldClass, ProposalAssayTable, ProposalField, proposalNumber, ProposalTableTools } from './ProposalTable';
+import {
+  initialProposalRows,
+  proposalAssays,
+  proposalDefaults,
+  proposalFormat,
+  proposalLabs,
+  type ProposalAssay,
+  type ProposalColumn,
+  type ProposalLab,
+  type ProposalRow,
+} from './formats';
+import {
+  ColumnInput,
+  ProposalAssayTable,
+  ProposalField,
+  ProposalTableTools,
+} from './ProposalTable';
+import {
+  buttonClass,
+  fieldClass,
+  proposalNumber,
+  sanitizeLithologyCode,
+  type LithologyTriple,
+} from './proposalUtils';
 
 interface ProposalLaboratoryProps {
   sampleAssay: Exclude<ProposalAssay, 'PF'> | '';
   borehole?: string;
+  project?: string;
   sampleNumber: string;
   from: string;
   to: string;
-  lithology?: string | null;
 }
 
-interface Details {
+interface SharedHeaderDetails {
   operator: string;
   date: string;
-  lithology: string;
+  lithologies: LithologyTriple;
   observations: string;
 }
 
 const positiveDimensions = new Set(['d', 'h', 't', 'ancho', 'largo', 'area', 'area_m', 'area_p', 'vol']);
-const readonlyClass = fieldClass + ' read-only:bg-navy-900 read-only:cursor-default';
+const readonlyClass =
+  fieldClass + ' read-only:bg-navy-900 read-only:cursor-default disabled:bg-navy-900 disabled:cursor-not-allowed';
+
+function todayLocalDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function rowErrors(columns: ProposalColumn[], row: ProposalRow, location: string) {
   return columns.flatMap(column => {
@@ -37,51 +69,47 @@ function rowErrors(columns: ProposalColumn[], row: ProposalRow, location: string
   });
 }
 
-function resultLabels(lab: ProposalLab, assay: ProposalAssay, format: ProposalFormat, rows: ProposalRow[]) {
+function resultLabels(assay: Exclude<ProposalAssay, 'CD' | 'TX'>, rows: ProposalRow[]) {
   switch (assay) {
     case 'UCS':
     case 'CE':
       return [
-        'UCS (MPa)', 'E (GPa)',
+        'UCS (MPa)',
+        'E (GPa)',
         ...(rows.some(row => proposalNumber(row.e2)) ? ['E strain gauges (GPa)'] : []),
         'ν',
       ];
     case 'TI':
-      return [
-        'σt promedio (MPa)',
-        ...(lab === 'UNI (LGM)' ? ['σt promedio (kg/cm²)'] : []),
-        'Carga promedio (kN)',
-      ];
-    case 'TX':
-      return [
-        'σci Hoek-Brown (MPa)', 'mi', 'Cohesión c (MPa)', 'Ángulo de fricción φ (°)',
-        ...(format.metodo_mc === 'equivalente' ? [] : ['R² Mohr-Coulomb']),
-      ];
-    case 'CD':
-      return [
-        ...(lab === 'Geomec' ? ['Área del plano (mm²)'] : []),
-        ...(lab === 'LaboRock (GeoBlast)' ? [' máximo', ' residual'] : ['']).flatMap(suffix => [
-          `Cohesión c${suffix} (MPa)`, `Ángulo de fricción φ${suffix} (°)`, `R²${suffix}`,
-        ]),
-      ];
+      return ['σt promedio (MPa)', 'σt promedio (kg/cm²)', 'Carga promedio (kN)'];
     case 'PF':
-      return ['Densidad natural (g/cm³)', 'Densidad seca (g/cm³)', 'Absorción (%)', 'Porosidad aparente (%)', 'Peso específico (kN/m³)'];
+      return [
+        'Densidad natural (g/cm³)',
+        'Densidad seca (g/cm³)',
+        'Absorción (%)',
+        'Porosidad aparente (%)',
+        'Peso específico (kN/m³)',
+      ];
   }
 }
 
 const chartAxes = {
   TI: ['Disco', 'σt (MPa)'],
-  CD: ['σn (MPa)', 'τ (MPa)'],
-  TX: ['σ3 (MPa)', 'σ1 (MPa)'],
 } as const;
 
-function LaboratoryDraft({ lab, assay, code, interval, details, onDetailsChange }: {
+function LaboratoryDraft({
+  lab,
+  assay,
+  code,
+  interval,
+  details,
+  onObservationsChange,
+}: {
   lab: ProposalLab;
-  assay: ProposalAssay;
+  assay: Exclude<ProposalAssay, 'CD' | 'TX'>;
   code: string;
   interval: [string, string];
-  details: Details;
-  onDetailsChange: (patch: Partial<Details>) => void;
+  details: SharedHeaderDetails;
+  onObservationsChange: (observations: string) => void;
 }) {
   const format = proposalFormat(lab, assay);
   const [header, setHeader] = useState<ProposalRow>(() => proposalDefaults(format.cabecera));
@@ -93,13 +121,14 @@ function LaboratoryDraft({ lab, assay, code, interval, details, onDetailsChange 
   const blankRow = () => proposalDefaults(format.columnas);
   const example = getExample(lab, assay, format.columnas);
   const errors = [
-    ...(!details.date ? ['Ingresa la fecha de ejecución.'] : []),
+    ...(!details.date ? ['Ingresa la fecha de ensayo.'] : []),
     ...rowErrors(format.cabecera, header, 'Cabecera'),
     ...rows.flatMap((row, index) => rowErrors(format.columnas, row, `Fila ${index + 1}`)),
     ...(assay === 'CE' && !rows.some(row => proposalNumber(row.e) !== null && proposalNumber(row.nu) !== null)
-      ? ['Constantes elásticas: son obligatorios E y ν en al menos una probeta.'] : []),
+      ? ['Constantes elásticas: son obligatorios E y ν en al menos una probeta.']
+      : []),
   ];
-  const axes = assay === 'TI' || assay === 'CD' || assay === 'TX' ? chartAxes[assay] : null;
+  const axes = assay === 'TI' ? chartAxes.TI : null;
   const tone = assay === 'PF' ? 'bg-navy-900 text-slate-100' : summaryAssayPalette[assay === 'CE' ? 'UCS' : assay].icon;
 
   return (
@@ -110,50 +139,44 @@ function LaboratoryDraft({ lab, assay, code, interval, details, onDetailsChange 
         <p className="text-xs leading-relaxed text-slate-300">{format.notas}</p>
       </aside>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <ProposalField label="Operador">
-          <input className={fieldClass} maxLength={120} placeholder="Responsable del ensayo" value={details.operator}
-            onChange={event => onDetailsChange({ operator: event.target.value })} />
-        </ProposalField>
-        <ProposalField label="Fecha de ejecución">
-          <input type="date" className={fieldClass} value={details.date} onChange={event => onDetailsChange({ date: event.target.value })} />
-        </ProposalField>
-        <ProposalField label="Litología">
-          <input className={fieldClass} maxLength={200} value={details.lithology} onChange={event => onDetailsChange({ lithology: event.target.value })} />
-        </ProposalField>
-        {format.cabecera.map(column => (
-          <ProposalField key={column.key} label={column.label + (column.unidad ? ' (' + column.unidad + ')' : '')} hint={column.ayuda}>
-            <ColumnInput column={column} value={header[column.key]} onChange={value => setHeader(previous => ({ ...previous, [column.key]: value }))} />
-          </ProposalField>
-        ))}
-      </div>
+      {format.cabecera.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {format.cabecera.map(column => (
+            <ProposalField key={column.key} label={column.label + (column.unidad ? ' (' + column.unidad + ')' : '')}>
+              <ColumnInput
+                column={column}
+                value={header[column.key]}
+                onChange={value => setHeader(previous => ({ ...previous, [column.key]: value }))}
+              />
+            </ProposalField>
+          ))}
+        </div>
+      )}
 
       <ProposalTableTools assay={assay} columns={format.columnas} rows={rows} onChange={setRows} blankRow={blankRow} example={example} />
-      <p className="text-xs text-slate-400">
-        Ingresa los datos como aparecen en la tabla del informe del laboratorio. Marca <strong>Excluir (rojo)</strong> en los valores que el laboratorio pinta en rojo.
-      </p>
       <ProposalAssayTable mode="edit" columns={format.columnas} rows={rows} onChange={setRows} blankRow={blankRow} />
 
       {errors.length > 0 && (
         <ul className="space-y-1 text-xs text-red-400" aria-label="Validación de datos de laboratorio">
-          {errors.map(error => <li key={error} className="flex items-center gap-2"><CircleAlert size={14} aria-hidden="true" />{error}</li>)}
+          {errors.map(error => (
+            <li key={error} className="flex items-center gap-2"><CircleAlert size={14} aria-hidden="true" />{error}</li>
+          ))}
         </ul>
       )}
 
       {fresh && (
         <>
           <section className="space-y-2" aria-label="Vista previa de la tabla completa">
-            <h4 className="text-sm font-bold text-sky-400">Tabla del formato con columnas calculadas</h4>
-            <p className="text-xs text-slate-400">Vista previa demostrativa. Las celdas calculadas se muestran sin valor.</p>
+            <h4 className="text-sm font-bold text-sky-600 dark:text-sky-400">Tabla del formato con columnas calculadas</h4>
             <ProposalAssayTable mode="preview" columns={format.columnas} rows={rows} />
           </section>
           <section className="space-y-3 border-t border-navy-800 pt-4" aria-label="Resultados demostrativos">
-            <h4 className="text-sm font-bold text-sky-400">Resultados</h4>
+            <h4 className="text-sm font-bold text-sky-600 dark:text-sky-400">Resultados</h4>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               Código generado <span className="rounded-md bg-navy-900 px-2 py-1 font-mono text-slate-100">{code || '—'}</span>
             </div>
             <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {resultLabels(lab, assay, format, rows).map(label => (
+              {resultLabels(assay, rows).map(label => (
                 <div key={label} className="rounded-lg border border-navy-800 bg-navy-900/60 p-2.5">
                   <dt className="text-xs text-slate-400">{label}</dt>
                   <dd className="mt-1 font-mono text-sm text-slate-100">—</dd>
@@ -161,32 +184,32 @@ function LaboratoryDraft({ lab, assay, code, interval, details, onDetailsChange 
               ))}
             </dl>
             {axes ? (
-              <div role="img" aria-label={'Gráfico demostrativo · eje X: ' + axes[0] + ' · eje Y: ' + axes[1]}
-                className="rounded-lg border border-dashed border-navy-800 px-3 py-4 text-xs text-slate-400">
+              <div
+                role="img"
+                aria-label={'Gráfico demostrativo · eje X: ' + axes[0] + ' · eje Y: ' + axes[1]}
+                className="rounded-lg border border-dashed border-navy-800 px-3 py-4 text-xs text-slate-400"
+              >
                 <p className="font-semibold text-slate-100">{axes[1]} por {axes[0]}</p>
-                <p className="mt-1">Vista demostrativa. Los puntos del gráfico requieren resultados calculados.</p>
-                {assay === 'TI' && <p className="mt-1">Azul: incluido en el promedio. Rojo: excluido.</p>}
               </div>
-            ) : (
-              <p className="rounded-lg border border-dashed border-navy-800 p-3 text-xs text-slate-400">
-                Este ensayo no tiene gráfico de ajuste. Los resultados se informan por probeta y como promedio.
-              </p>
-            )}
+            ) : null}
           </section>
         </>
       )}
-      {stale && <p role="status" className="rounded-lg border border-navy-800 px-3 py-2 text-xs text-slate-400">
-        Los datos cambiaron después de la última vista previa. Pulsa Calcular para actualizarla.
-      </p>}
+      {stale && (
+        <p role="status" className="rounded-lg border border-navy-800 px-3 py-2 text-xs text-slate-400">
+          Los datos cambiaron después de la última vista previa. Pulsa Calcular para actualizarla.
+        </p>
+      )}
 
       <ProposalField label="Observaciones del ensayo">
-        <textarea rows={2} maxLength={4000} className={fieldClass}
-          placeholder="Condición de muestra, incidencias, rotura, instrumentación, etc."
-          value={details.observations} onChange={event => onDetailsChange({ observations: event.target.value })} />
+        <textarea
+          rows={2}
+          maxLength={4000}
+          className={fieldClass}
+          value={details.observations}
+          onChange={event => onObservationsChange(event.target.value)}
+        />
       </ProposalField>
-      <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-        QA/QC: resultados calculados para control interno. Revisar procedimiento, calibraciones, unidades y conformidad con el informe oficial del laboratorio antes de aprobar.
-      </p>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-navy-800 pt-3">
         <button type="button" className={buttonClass} disabled={errors.length > 0} onClick={() => setPreviewKey(draftKey)}>
@@ -198,57 +221,165 @@ function LaboratoryDraft({ lab, assay, code, interval, details, onDetailsChange 
         <button type="button" className={buttonClass} disabled>
           <FileText size={15} aria-hidden="true" /> Ver reporte
         </button>
-        <span className="text-xs text-slate-400">El guardado y el reporte PDF están deshabilitados en esta demostración.</span>
       </div>
     </div>
   );
 }
 
-export default function ProposalLaboratory({ sampleAssay, borehole, sampleNumber, from, to, lithology }: ProposalLaboratoryProps) {
-  const [lab, setLab] = useState<ProposalLab | ''>('UNI (LGM)');
+export default function ProposalLaboratory({
+  sampleAssay,
+  borehole,
+  project,
+  sampleNumber,
+  from,
+  to,
+}: ProposalLaboratoryProps) {
+  const lab: ProposalLab = proposalLabs[0];
   const [selection, setSelection] = useState<{ source: ProposalLaboratoryProps['sampleAssay']; assay: ProposalAssay | '' }>(
-    () => ({ source: sampleAssay, assay: sampleAssay })
+    () => ({ source: sampleAssay, assay: sampleAssay }),
   );
   if (selection.source !== sampleAssay) setSelection({ source: sampleAssay, assay: sampleAssay });
   const assay = selection.source === sampleAssay ? selection.assay : sampleAssay;
-  const [localLithology, setLocalLithology] = useState<{ source: string; text: string } | null>(null);
-  const sourceLithology = lithology ?? '';
-  const [details, setDetails] = useState(() => ({ operator: '', date: new Date().toISOString().slice(0, 10), observations: '' }));
+
+  const [lithologies, setLithologies] = useState<LithologyTriple>(['', '', '']);
+  const [operator, setOperator] = useState('');
+  const [date, setDate] = useState(() => todayLocalDate());
+  const [observations, setObservations] = useState('');
+
   const code = [borehole?.trim().toUpperCase(), assay, sampleNumber.trim().toUpperCase()].filter(Boolean).join('-');
 
-  function changeDetails({ lithology: edited, ...rest }: Partial<Details>) {
-    if (edited !== undefined) setLocalLithology({ source: sourceLithology, text: edited });
-    setDetails(previous => ({ ...previous, ...rest }));
-  }
+  const updateLithologyAt = (index: 0 | 1 | 2, rawValue: string) => {
+    setLithologies(previous => {
+      const next: LithologyTriple = [...previous] as LithologyTriple;
+      next[index] = sanitizeLithologyCode(rawValue);
+      return next;
+    });
+  };
 
   return (
     <div className="space-y-4">
-      <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-800 dark:text-sky-300">
-        Demostración de laboratorio. Puedes explorar los formatos, cargar ejemplos y generar una vista previa con valores calculados vacíos. Los datos solo se mantienen mientras esta vista esté abierta.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.2fr_1.4fr_0.7fr_0.7fr]">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.3fr_1.4fr_0.7fr_0.7fr]">
         <ProposalField label="Laboratorio">
-          <select className={fieldClass} value={lab} onChange={event => setLab(event.target.value as ProposalLab | '')}>
-            <option value="">Selecciona...</option>
-            {proposalLabs.map(option => <option key={option}>{option}</option>)}
+          <select aria-label="Laboratorio" className={readonlyClass} value={lab} disabled>
+            {proposalLabs.map(option => <option key={option} value={option}>{option}</option>)}
           </select>
         </ProposalField>
         <ProposalField label="Tipo de ensayo">
-          <select className={fieldClass} value={assay} onChange={event => setSelection({ source: sampleAssay, assay: event.target.value as ProposalAssay | '' })}>
+          <select
+            aria-label="Tipo de ensayo"
+            className={fieldClass}
+            value={assay}
+            onChange={event => setSelection({ source: sampleAssay, assay: event.target.value as ProposalAssay | '' })}
+          >
             <option value="">Selecciona...</option>
-            {Object.entries(proposalAssays).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {Object.entries(proposalAssays).map(([id, label]) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
           </select>
         </ProposalField>
-        <ProposalField label="Código de muestra (preliminar)"><input className={readonlyClass} readOnly value={code} /></ProposalField>
-        <ProposalField label="Desde (m)"><input className={readonlyClass} readOnly value={from} /></ProposalField>
-        <ProposalField label="Hasta (m)"><input className={readonlyClass} readOnly value={to} /></ProposalField>
+        <ProposalField label="Código de muestra preliminar">
+          <input className={readonlyClass} readOnly value={code} placeholder="—" />
+        </ProposalField>
+        <ProposalField label="Desde (m)">
+          <input className={readonlyClass} readOnly value={from} placeholder="—" />
+        </ProposalField>
+        <ProposalField label="Hasta (m)">
+          <input className={readonlyClass} readOnly value={to} placeholder="—" />
+        </ProposalField>
       </div>
 
-      {!assay && <p className="text-xs text-slate-400">Selecciona el tipo de ensayo en la validación de muestra para mostrar su formulario. También puedes elegir un formato aquí para explorarlo.</p>}
-      {assay && !lab && <p className="text-xs text-slate-400">Selecciona el laboratorio para ver su formato.</p>}
-      {lab && assay && <LaboratoryDraft key={lab + ':' + assay} lab={lab} assay={assay} code={code} interval={[from, to]}
-        details={{ ...details, lithology: localLithology?.source === sourceLithology ? localLithology.text : sourceLithology }}
-        onDetailsChange={changeDetails} />}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[0.9fr_1.3fr_1.8fr]">
+        <ProposalField label="Fecha de ensayo">
+          <input
+            type="date"
+            aria-label="Fecha de ensayo"
+            className={fieldClass}
+            value={date}
+            onChange={event => setDate(event.target.value)}
+          />
+        </ProposalField>
+
+        <ProposalField label="Operador">
+          <input
+            type="text"
+            aria-label="Operador"
+            className={fieldClass + ' uppercase'}
+            maxLength={50}
+            value={operator}
+            onChange={event => setOperator(event.target.value.toUpperCase().slice(0, 50))}
+          />
+        </ProposalField>
+
+        <div className="min-w-0 space-y-1.5">
+          <span className="block text-xs font-semibold text-slate-400">Litología</span>
+          <div className="grid grid-cols-3 gap-2">
+            {([0, 1, 2] as const).map(idx => (
+              <input
+                key={idx}
+                type="text"
+                aria-label={`Litología ${idx + 1}`}
+                maxLength={10}
+                placeholder={`Lito ${idx + 1}`}
+                className={fieldClass + ' font-mono uppercase'}
+                value={lithologies[idx]}
+                onChange={event => updateLithologyAt(idx, event.target.value)}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {!assay && (
+        <p className="text-xs text-slate-400">
+          Selecciona el tipo de ensayo para mostrar su formulario.
+        </p>
+      )}
+
+      {assay === 'CD' && (
+        <DirectShearWorkspace
+          key={lab + ':CD'}
+          code={code}
+          borehole={borehole}
+          project={project}
+          interval={[from, to]}
+          details={{
+            operator,
+            date,
+            lito1: lithologies[0],
+            lito2: lithologies[1],
+            lito3: lithologies[2],
+          }}
+        />
+      )}
+
+      {assay === 'TX' && (
+        <TriaxialWorkspace
+          key={lab + ':TX'}
+          code={code}
+          borehole={borehole}
+          project={project}
+          interval={[from, to]}
+          details={{
+            operator,
+            date,
+            lito1: lithologies[0],
+            lito2: lithologies[1],
+            lito3: lithologies[2],
+          }}
+        />
+      )}
+
+      {assay && assay !== 'CD' && assay !== 'TX' && (
+        <LaboratoryDraft
+          key={lab + ':' + assay}
+          lab={lab}
+          assay={assay}
+          code={code}
+          interval={[from, to]}
+          details={{ operator, date, lithologies, observations }}
+          onObservationsChange={setObservations}
+        />
+      )}
     </div>
   );
 }
