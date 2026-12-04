@@ -738,8 +738,8 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
 
       <Section number={3} tone={mode === 'propuesta' ? sectionTones.lab : laboratoryTone} title={mode === 'registro' && assay ? 'Laboratorio · ' + assayFormatLabels[assay] : 'Laboratorio'} icon={<Cylinder size={18} />}>
         {mode === 'propuesta' ? (
-          <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} sampleNumber={sample}
-            from={from} to={to} lithology={result?.litologia} />
+          <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} project={project?.name} sampleNumber={sample}
+            from={from} to={to} />
         ) : assay
           ? (
             <>
