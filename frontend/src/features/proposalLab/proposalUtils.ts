@@ -37,3 +37,80 @@ export function sanitizeDecimal6_2(raw: string): string | null {
 export function sanitizeLithologyCode(raw: string): string {
   return raw.toUpperCase().slice(0, 10);
 }
+
+export interface LithologyRefSnapshot {
+  intervalKey: string;
+  lito1: string | null;
+  lito2: string | null;
+  lito3: string | null;
+}
+
+export interface ProposalLithologyState {
+  borehole: string;
+  syncedToken: string;
+  values: LithologyTriple;
+  manualDirty: boolean;
+}
+
+export function resolveProposalLithologies(
+  current: ProposalLithologyState,
+  borehole: string | undefined,
+  lithologyRef: LithologyRefSnapshot | undefined,
+): { shouldSync: boolean; nextState: ProposalLithologyState; incomingToken: string } {
+  const holeKey = (borehole ?? '').trim();
+  if (holeKey !== current.borehole) {
+    const baseState: ProposalLithologyState = {
+      borehole: holeKey,
+      syncedToken: '',
+      values: ['', '', ''],
+      manualDirty: false,
+    };
+    if (!lithologyRef) {
+      return { shouldSync: true, nextState: baseState, incomingToken: '' };
+    }
+    const nextValues: LithologyTriple = [
+      sanitizeLithologyCode(lithologyRef.lito1 ?? ''),
+      sanitizeLithologyCode(lithologyRef.lito2 ?? ''),
+      sanitizeLithologyCode(lithologyRef.lito3 ?? ''),
+    ];
+    const token = `${lithologyRef.intervalKey}::${lithologyRef.lito1 ?? ''}|${lithologyRef.lito2 ?? ''}|${lithologyRef.lito3 ?? ''}`;
+    return {
+      shouldSync: true,
+      incomingToken: token,
+      nextState: {
+        borehole: holeKey,
+        syncedToken: token,
+        values: nextValues,
+        manualDirty: false,
+      },
+    };
+  }
+
+  if (!lithologyRef) {
+    return { shouldSync: false, nextState: current, incomingToken: '' };
+  }
+
+  const incomingToken = `${lithologyRef.intervalKey}::${lithologyRef.lito1 ?? ''}|${lithologyRef.lito2 ?? ''}|${lithologyRef.lito3 ?? ''}`;
+  if (incomingToken === current.syncedToken) {
+    return { shouldSync: false, nextState: current, incomingToken };
+  }
+
+  const nextValues: LithologyTriple = [
+    sanitizeLithologyCode(lithologyRef.lito1 ?? ''),
+    sanitizeLithologyCode(lithologyRef.lito2 ?? ''),
+    sanitizeLithologyCode(lithologyRef.lito3 ?? ''),
+  ];
+
+  return {
+    shouldSync: true,
+    incomingToken,
+    nextState: nextValues.some(Boolean)
+      ? { borehole: holeKey, syncedToken: incomingToken, values: nextValues, manualDirty: false }
+      : {
+          borehole: holeKey,
+          syncedToken: incomingToken,
+          values: current.manualDirty ? current.values : ['', '', ''],
+          manualDirty: current.manualDirty,
+        },
+  };
+}

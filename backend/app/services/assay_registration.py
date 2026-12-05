@@ -126,8 +126,14 @@ def register_assay(payload: AssayRegistration, db: Session):
         code = f"{hole}-{abbreviation}-{payload.numero_muestra.upper()}"
         if len(code) > 150:
             raise HTTPException(422, "El código de muestra supera los 150 caracteres.")
-        lithology = (validation["litologia"] or "").split("_", 2)
-        lito1, lito2, lito3 = (lithology + ["", "", ""])[:3]
+        if "lito1" in validation or "lito2" in validation or "lito3" in validation:
+            lito1 = validation.get("lito1") or ""
+            lito2 = validation.get("lito2") or ""
+            lito3 = validation.get("lito3") or ""
+        else:
+            raw_lit = validation["litologia"] or ""
+            lithology = [p.strip() for p in raw_lit.split("/", 2)] if "/" in raw_lit else raw_lit.split("_", 2)
+            lito1, lito2, lito3 = (lithology + ["", "", ""])[:3]
         start, end = float(payload.desde), float(payload.hasta)
         length = calculate_derived_fields({"desde": start, "hasta": end})["longitud_muestra"]
         common = {

@@ -502,7 +502,7 @@ def get_proposal_boreholes(db: Session = Depends(get_db)):
 def validate_registration_sample(
     desde: Decimal = Query(ge=0, le=99999999.99),
     hasta: Decimal = Query(ge=0, le=99999999.99),
-    ensayo: Literal["TX", "UCS", "CD", "TI", "CE", "PF"] = Query(),
+    ensayo: Literal["TX", "UCS", "CD", "TI", "CE", "PF"] | None = Query(default=None),
     sondaje_id: int | None = Query(default=None, gt=0),
     sondaje_codigo: str | None = Query(default=None, min_length=1, max_length=100),
     db: Session = Depends(get_db),

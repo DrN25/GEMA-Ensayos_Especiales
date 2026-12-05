@@ -25,9 +25,31 @@ import {
   buttonClass,
   fieldClass,
   proposalNumber,
+  resolveProposalLithologies,
   sanitizeLithologyCode,
   type LithologyTriple,
+  type ProposalLithologyState,
 } from './proposalUtils';
+
+export interface ProposalLithologyCandidate {
+  desde: number;
+  hasta: number;
+  traslape_m: number;
+  lito1: string | null;
+  lito2: string | null;
+  lito3: string | null;
+  codigo: string;
+}
+
+export interface ProposalLithologyRef {
+  intervalKey: string;
+  lito1: string | null;
+  lito2: string | null;
+  lito3: string | null;
+  fuente: 'estructural' | 'geotecnico_general' | null;
+  ambiguous: boolean;
+  candidates: ProposalLithologyCandidate[];
+}
 
 interface ProposalLaboratoryProps {
   sampleAssay: Exclude<ProposalAssay, 'PF'> | '';
@@ -36,6 +58,7 @@ interface ProposalLaboratoryProps {
   sampleNumber: string;
   from: string;
   to: string;
+  lithologyRef?: ProposalLithologyRef;
 }
 
 interface SharedHeaderDetails {
@@ -233,6 +256,7 @@ export default function ProposalLaboratory({
   sampleNumber,
   from,
   to,
+  lithologyRef,
 }: ProposalLaboratoryProps) {
   const lab: ProposalLab = proposalLabs[0];
   const [selection, setSelection] = useState<{ source: ProposalLaboratoryProps['sampleAssay']; assay: ProposalAssay | '' }>(
@@ -241,7 +265,20 @@ export default function ProposalLaboratory({
   if (selection.source !== sampleAssay) setSelection({ source: sampleAssay, assay: sampleAssay });
   const assay = selection.source === sampleAssay ? selection.assay : sampleAssay;
 
-  const [lithologies, setLithologies] = useState<LithologyTriple>(['', '', '']);
+  const [lithoState, setLithoState] = useState<ProposalLithologyState>(() => ({
+    borehole: (borehole ?? '').trim(),
+    syncedToken: '',
+    values: ['', '', ''],
+    manualDirty: false,
+  }));
+
+  const resolvedLitho = resolveProposalLithologies(lithoState, borehole, lithologyRef);
+  if (resolvedLitho.shouldSync) {
+    setLithoState(resolvedLitho.nextState);
+  }
+  const incomingToken = resolvedLitho.incomingToken;
+  const lithologies = resolvedLitho.nextState.values;
+
   const [operator, setOperator] = useState('');
   const [date, setDate] = useState(() => todayLocalDate());
   const [observations, setObservations] = useState('');
@@ -249,10 +286,10 @@ export default function ProposalLaboratory({
   const code = [borehole?.trim().toUpperCase(), assay, sampleNumber.trim().toUpperCase()].filter(Boolean).join('-');
 
   const updateLithologyAt = (index: 0 | 1 | 2, rawValue: string) => {
-    setLithologies(previous => {
-      const next: LithologyTriple = [...previous] as LithologyTriple;
+    setLithoState(previous => {
+      const next: LithologyTriple = [...previous.values] as LithologyTriple;
       next[index] = sanitizeLithologyCode(rawValue);
-      return next;
+      return { ...previous, values: next, manualDirty: true };
     });
   };
 
@@ -326,6 +363,42 @@ export default function ProposalLaboratory({
               />
             ))}
           </div>
+          {lithologyRef?.ambiguous && lithologyRef.candidates.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1" role="group" aria-label="Tramos LGG en el intervalo">
+              <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                Tramo cruza {lithologyRef.candidates.length} litologías:
+              </span>
+              {lithologyRef.candidates.map(cand => {
+                const c1 = sanitizeLithologyCode(cand.lito1 ?? '');
+                const c2 = sanitizeLithologyCode(cand.lito2 ?? '');
+                const c3 = sanitizeLithologyCode(cand.lito3 ?? '');
+                const active = lithologies[0] === c1 && lithologies[1] === c2 && lithologies[2] === c3;
+                return (
+                  <button
+                    key={`${cand.desde}-${cand.hasta}-${cand.codigo}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setLithoState(previous => ({
+                        ...previous,
+                        syncedToken: incomingToken,
+                        values: [c1, c2, c3],
+                        manualDirty: true,
+                      }))
+                    }
+                    className={
+                      'rounded border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ' +
+                      (active
+                        ? 'border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                        : 'border-navy-800 bg-navy-900 text-slate-300 hover:border-sky-500/40')
+                    }
+                  >
+                    {[c1, c2, c3].filter(Boolean).join('/')} ({cand.traslape_m.toFixed(2)} m)
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

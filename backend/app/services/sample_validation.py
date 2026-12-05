@@ -61,28 +61,87 @@ _GENERAL_LOG = text("""
 """)
 
 
-def _lithology_for_interval(rows, desde, hasta):
-    candidates = [
-        row for row in rows
-        if row["lito1"] or row["lito2"] or row["lito3"]
-    ]
-    if not candidates:
+def _normalize_lito_code(value):
+    if value is None:
         return None
-
-    # In a tie, retain the first interval in the ordered query.
-    row = max(candidates, key=lambda row: min(hasta, row["hasta"]) - max(desde, row["desde"]))
-    return "_".join(code for code in (row["lito1"], row["lito2"], row["lito3"]) if code)
+    normalized = str(value).strip().upper()
+    return normalized or None
 
 
-def validate_sample_interval(db, sondaje_id, desde, hasta, ensayo):
+def _lithology_details_for_interval(rows, desde, hasta):
+    start = Decimal(str(desde))
+    end = Decimal(str(hasta))
+    grouped = {}
+    order = []
+
+    for row in rows:
+        l1 = _normalize_lito_code(row.get("lito1"))
+        l2 = _normalize_lito_code(row.get("lito2"))
+        l3 = _normalize_lito_code(row.get("lito3"))
+        if not (l1 or l2 or l3):
+            continue
+
+        row_start = Decimal(str(row["desde"]))
+        row_end = Decimal(str(row["hasta"]))
+        overlap = min(end, row_end) - max(start, row_start)
+        if overlap <= 0:
+            continue
+
+        key = (l1, l2, l3)
+        if key not in grouped:
+            grouped[key] = {
+                "desde": row_start,
+                "hasta": row_end,
+                "traslape_m": overlap,
+                "lito1": l1,
+                "lito2": l2,
+                "lito3": l3,
+            }
+            order.append(key)
+        else:
+            item = grouped[key]
+            item["desde"] = min(item["desde"], row_start)
+            item["hasta"] = max(item["hasta"], row_end)
+            item["traslape_m"] += overlap
+
+    if not grouped:
+        return None, None, None, None, []
+
+    ranked = sorted(
+        (grouped[k] for k in order),
+        key=lambda item: (-item["traslape_m"], item["desde"], item["hasta"]),
+    )
+    candidates = [
+        {
+            "desde": float(item["desde"]),
+            "hasta": float(item["hasta"]),
+            "traslape_m": float(round(item["traslape_m"], 3)),
+            "lito1": item["lito1"],
+            "lito2": item["lito2"],
+            "lito3": item["lito3"],
+            "codigo": " / ".join(c for c in (item["lito1"], item["lito2"], item["lito3"]) if c),
+        }
+        for item in ranked
+    ]
+    top = candidates[0]
+    return top["codigo"], top["lito1"], top["lito2"], top["lito3"], candidates
+
+
+def _lithology_for_interval(rows, desde, hasta):
+    codigo, *_ = _lithology_details_for_interval(rows, desde, hasta)
+    return codigo
+
+
+def validate_sample_interval(db, sondaje_id, desde, hasta, ensayo=None):
     params = {"sondaje_id": sondaje_id, "desde": desde, "hasta": hasta}
-    structures = db.execute(_STRUCTURES, params).mappings().all()
-    lithology = _lithology_for_interval(structures, desde, hasta)
-    source = "estructural" if lithology else None
-    if lithology is None:
-        general_log = db.execute(_GENERAL_LOG, params).mappings().all()
-        lithology = _lithology_for_interval(general_log, desde, hasta)
-        source = "geotecnico_general" if lithology else None
+    general_log = db.execute(_GENERAL_LOG, params).mappings().all() if sondaje_id is not None else []
+    lithology, lito1, lito2, lito3, candidates = _lithology_details_for_interval(general_log, desde, hasta)
+    source = "geotecnico_general" if lithology else None
+
+    structures = db.execute(_STRUCTURES, params).mappings().all() if sondaje_id is not None else []
+    if lithology is None and structures:
+        lithology, lito1, lito2, lito3, candidates = _lithology_details_for_interval(structures, desde, hasta)
+        source = "estructural" if lithology else None
 
     codes = [(row["tipo"] or "").strip().upper() for row in structures]
     fractures = sum(bool(code) and code != "SE" and _affects_core(row, desde, hasta)
@@ -90,16 +149,19 @@ def validate_sample_interval(db, sondaje_id, desde, hasta, ensayo):
     total_fractures = sum(bool(code) and code != 'SE' for code in codes)
     unknown = codes.count("")
     reason = None
-    if ensayo != "CD":
-        if fractures:
-            reason = "fracturas"
-        elif unknown:
-            reason = "tipo_desconocido"
-        elif not structures:
-            reason = "sin_registros"
+    valida = None
+    if ensayo is not None:
+        if ensayo != "CD":
+            if fractures:
+                reason = "fracturas"
+            elif unknown:
+                reason = "tipo_desconocido"
+            elif not structures:
+                reason = "sin_registros"
+        valida = reason is None
 
     return {
-        "valida": reason is None,
+        "valida": valida,
         "motivo": reason,
         "fracturas": fractures,
         "fracturas_totales": total_fractures,
@@ -108,5 +170,10 @@ def validate_sample_interval(db, sondaje_id, desde, hasta, ensayo):
         "tipos_sin_dato": unknown,
         "registros_estructurales": len(structures),
         "litologia": lithology,
+        "lito1": lito1,
+        "lito2": lito2,
+        "lito3": lito3,
         "fuente_litologia": source,
+        "ambiguedad_litologia": len(candidates) > 1,
+        "litologias_tramo": candidates,
     }

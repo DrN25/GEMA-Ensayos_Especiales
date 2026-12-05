@@ -5,12 +5,22 @@ import { assayFormatLabels, assayTypes, getFormatReference, getLabGroups, labora
 import { COLUMNS_CONFIG, type ColumnDef } from '../utils/columnsConfig';
 import { MESES_OPTIONS } from '../features/grid/schema/columns';
 import { summaryAssayPalette } from '../config/summaryAssayPalette';
-import ProposalLaboratory from '../features/proposalLab/ProposalLaboratory';
+import ProposalLaboratory, { type ProposalLithologyRef } from '../features/proposalLab/ProposalLaboratory';
 
 import BoreholePicker, { type Borehole } from './BoreholePicker';
 
+interface LithologyTramoCandidate {
+  desde: number;
+  hasta: number;
+  traslape_m: number;
+  lito1: string | null;
+  lito2: string | null;
+  lito3: string | null;
+  codigo: string;
+}
+
 interface SampleValidation {
-  valida: boolean;
+  valida: boolean | null;
   motivo: 'fracturas' | 'tipo_desconocido' | 'sin_registros' | null;
   fracturas: number;
   fracturas_totales?: number;
@@ -18,7 +28,12 @@ interface SampleValidation {
   tipos_sin_dato: number;
   registros_estructurales: number;
   litologia: string | null;
+  lito1?: string | null;
+  lito2?: string | null;
+  lito3?: string | null;
   fuente_litologia: 'estructural' | 'geotecnico_general' | null;
+  ambiguedad_litologia?: boolean;
+  litologias_tramo?: LithologyTramoCandidate[];
 }
 
 function parseDepth(value: string) {
@@ -214,11 +229,15 @@ const yearOptions = Array.from({ length: lastYear - firstYear + 1 }, (_, index) 
 const dayOptions = Array.from({ length: 31 }, (_, index) => index + 1);
 
 function splitLithology(value: string | null) {
-  const [first, second, ...rest] = value?.split('_') ?? [];
+  if (!value) return { lito1: null, lito2: null, lito3: null };
+  const parts = value.includes('/')
+    ? value.split(/\s*\/\s*/)
+    : value.split('_');
+  const [first, second, ...rest] = parts;
   return {
     lito1: first?.trim() || null,
     lito2: second?.trim() || null,
-    lito3: rest.join('_').trim() || null,
+    lito3: (value.includes('/') ? rest.join('/').trim() : rest.join('_').trim()) || null,
   };
 }
 
@@ -528,17 +547,38 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
     || coordinates.north.trim() && north === null
     || coordinates.elevation.trim() && elevation === null);
   const intervalValid = startDepth !== null && endDepth !== null && startDepth < endDepth;
-  const validationQuery = hole && assay && intervalValid
-    ? new URLSearchParams({ ...(hole.id ? { sondaje_id: String(hole.id) } : { sondaje_codigo: hole.code }), desde: String(startDepth), hasta: String(endDepth), ensayo: assay }).toString()
+  const shouldFetchLogueo = Boolean(hole && intervalValid && (mode === 'propuesta' || assay));
+  const validationQuery = shouldFetchLogueo && hole
+    ? new URLSearchParams({
+      ...(hole.id ? { sondaje_id: String(hole.id) } : { sondaje_codigo: hole.code }),
+      desde: String(startDepth),
+      hasta: String(endDepth),
+      ...(assay ? { ensayo: assay } : {}),
+    }).toString()
     : '';
   const validationKey = validationQuery + ':' + validationRequest;
   const currentValidation = validationQuery && validation?.key === validationKey ? validation : null;
   const result = currentValidation?.result;
-  const sampleReady = Boolean(result?.valida && !hasFormatErrors && coordinatesValid);
+  const sampleReady = Boolean(result?.valida === true && !hasFormatErrors && coordinatesValid);
   const laboratoryEnabled = sampleReady && !projectMissing;
-  const StatusIcon = hasFormatErrors || !coordinatesValid || currentValidation && !result || result?.valida === false
+  const StatusIcon = hasFormatErrors || !coordinatesValid || currentValidation && !result || assay && result?.valida === false
     ? CircleAlert
-    : result?.valida ? CircleCheck : validationQuery ? LoaderCircle : Clock3;
+    : assay && result?.valida === true ? CircleCheck : validationQuery && !currentValidation ? LoaderCircle : Clock3;
+
+  const lithologyRef: ProposalLithologyRef | undefined = currentValidation && result && hole && startDepth !== null && endDepth !== null
+    ? (() => {
+        const legacy = !('lito1' in result) && result.litologia ? splitLithology(result.litologia) : null;
+        return {
+          intervalKey: `${hole.id ?? hole.code}::${startDepth}::${endDepth}`,
+          lito1: ('lito1' in result ? result.lito1 : legacy?.lito1) ?? null,
+          lito2: ('lito2' in result ? result.lito2 : legacy?.lito2) ?? null,
+          lito3: ('lito3' in result ? result.lito3 : legacy?.lito3) ?? null,
+          fuente: result.fuente_litologia,
+          ambiguous: Boolean(result.ambiguedad_litologia),
+          candidates: result.litologias_tramo ?? [],
+        };
+      })()
+    : undefined;
 
   useEffect(() => {
     if (!validationQuery) return;
@@ -658,14 +698,42 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
             <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
               <div><dt className="text-slate-400">Desde (m)</dt><dd className="mt-1 font-mono text-sm text-slate-100">{startDepth}</dd></div>
               <div><dt className="text-slate-400">Hasta (m)</dt><dd className="mt-1 font-mono text-sm text-slate-100">{endDepth}</dd></div>
-              <div><dt className="text-slate-400">Litología</dt><dd className="mt-1 break-words text-sm font-semibold text-slate-100">{result.litologia ?? 'Sin dato'}</dd></div>
+              <div>
+                <dt className="text-slate-400">Litología (1 / 2 / 3)</dt>
+                <dd className="mt-1 flex flex-wrap items-center gap-1.5 break-words text-sm font-semibold text-slate-100">
+                  {([result.lito1, result.lito2, result.lito3].some(Boolean)
+                    ? [
+                        { label: 'L1', value: result.lito1 },
+                        { label: 'L2', value: result.lito2 },
+                        { label: 'L3', value: result.lito3 },
+                      ]
+                        .filter(item => Boolean(item.value))
+                        .map(item => (
+                          <span
+                            key={item.label}
+                            className="inline-flex items-center gap-1 rounded border border-navy-800 bg-navy-950 px-1.5 py-0.5 font-mono text-xs text-slate-100"
+                          >
+                            <span className="font-sans text-[10px] text-slate-400">{item.label}</span>
+                            {item.value}
+                          </span>
+                        ))
+                    : result.litologia ?? 'Sin dato')}
+                  {result.ambiguedad_litologia && (
+                    <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                      ({result.litologias_tramo?.length ?? 2} tramos)
+                    </span>
+                  )}
+                </dd>
+              </div>
               <div><dt className="text-slate-400">Registros estructurales</dt><dd className="mt-1 font-mono text-sm text-slate-100">{result.registros_estructurales}</dd></div>
             </dl>
           ) : (
             <p className="mt-2 text-xs text-slate-400">
               {validationQuery
                 ? currentValidation ? 'No se pudo cargar la referencia.' : 'Consultando el tramo…'
-                : 'Selecciona un sondaje y completa el intervalo y el tipo de ensayo.'}
+                : mode === 'propuesta'
+                  ? 'Selecciona un sondaje y completa el intervalo.'
+                  : 'Selecciona un sondaje y completa el intervalo y el tipo de ensayo.'}
             </p>
           )}
         </div>
@@ -743,20 +811,20 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
               <p className="mt-1 text-red-400">Corrige los campos marcados para continuar a Laboratorio.</p>
             ) : !coordinatesValid ? (
               <p className="mt-1 text-red-400">Completa Este, Norte y Elevación para habilitar Laboratorio.</p>
-            ) : result ? (
+            ) : result && assay && result.valida !== null ? (
               <>
                 <p className={result.valida ? 'mt-1 font-semibold text-emerald-400' : 'mt-1 font-semibold text-red-400'}>{validationMessage(result)}</p>
                 <p className="mt-1">Fracturas totales: {result.fracturas_totales ?? result.fracturas} · Fuera de tolerancia: {result.fracturas}{result.tipos_sin_dato > 0 ? ' · Registros sin tipo: ' + result.tipos_sin_dato : ''}</p>
                 <p className="mt-1">Tolerancia: 5 cm dentro de cada extremo. Fracturas toleradas: {result.fracturas_toleradas ?? 0}.</p>
                 {assay === 'CD' && <p className="mt-1">Corte Directo admite estructuras en el tramo.</p>}
               </>
-            ) : currentValidation ? (
+            ) : currentValidation && !result ? (
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <span>No se pudo validar el tramo.</span>
                 <button type="button" className={actionClass} onClick={() => setValidationRequest(value => value + 1)}>Reintentar</button>
               </div>
             ) : (
-              <p className="mt-1">{validationQuery ? 'Verificando las estructuras…' : 'Pendiente de los datos de la muestra.'}</p>
+              <p className="mt-1">{validationQuery && !currentValidation ? 'Verificando las estructuras…' : 'Pendiente de los datos de la muestra.'}</p>
             )}
           </div>
         </div>
@@ -765,7 +833,7 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
       <Section number={3} tone={mode === 'propuesta' ? sectionTones.lab : laboratoryTone} title={mode === 'registro' && assay ? 'Laboratorio · ' + assayFormatLabels[assay] : 'Laboratorio'} icon={<Cylinder size={18} />}>
         {mode === 'propuesta' ? (
           <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} project={automaticProject || project?.name} sampleNumber={sample}
-            from={from} to={to} />
+            from={from} to={to} lithologyRef={lithologyRef} />
         ) : assay
           ? (
             <>

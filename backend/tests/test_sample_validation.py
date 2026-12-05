@@ -82,3 +82,72 @@ def test_custom_borehole_save_uses_master_code_without_creating_a_borehole():
         register_assay(AssayRegistration(**{**values,'ensayo':'UCS'}),db)
     assert error.value.status_code==422
     assert len(saved)==1
+
+
+class SplitLogDatabase:
+    def __init__(self, general_rows, structure_rows):
+        self.general_rows = general_rows
+        self.structure_rows = structure_rows
+
+    def execute(self, query, params=None):
+        sql = str(query)
+        rows = self.general_rows if 'LogueoGeotecnicoGeneral' in sql else self.structure_rows
+        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+
+def test_lgg_takes_priority_and_detects_multiple_intervals_ambiguity():
+    general_rows = [
+        {'desde': Decimal('10.0'), 'hasta': Decimal('10.2'), 'lito1': 'AND', 'lito2': 'DAC', 'lito3': None},
+        {'desde': Decimal('10.2'), 'hasta': Decimal('10.5'), 'lito1': 'AND', 'lito2': 'DAC', 'lito3': None},
+        {'desde': Decimal('10.5'), 'hasta': Decimal('10.9'), 'lito1': 'MZM', 'lito2': 'EPG', 'lito3': 'MZM_M'},
+    ]
+    structure_rows = [
+        {'desde': Decimal('10.0'), 'hasta': Decimal('10.9'), 'tipo': 'SE', 'lito1': 'MZM', 'lito2': None, 'lito3': None},
+    ]
+    db = SplitLogDatabase(general_rows, structure_rows)
+
+    result = validate_sample_interval(db, 1, Decimal('10.0'), Decimal('10.8'), None)
+    assert result['valida'] is None
+    assert result['fuente_litologia'] == 'geotecnico_general'
+    assert result['lito1'] == 'AND'
+    assert result['lito2'] == 'DAC'
+    assert result['lito3'] is None
+    assert result['litologia'] == 'AND / DAC'
+    assert result['ambiguedad_litologia'] is True
+    assert len(result['litologias_tramo']) == 2
+    assert result['litologias_tramo'][0]['codigo'] == 'AND / DAC'
+    assert result['litologias_tramo'][0]['traslape_m'] == pytest.approx(0.5)
+    assert result['litologias_tramo'][1]['lito1'] == 'MZM'
+    assert result['litologias_tramo'][1]['lito2'] == 'EPG'
+    assert result['litologias_tramo'][1]['lito3'] == 'MZM_M'
+    assert result['litologias_tramo'][1]['codigo'] == 'MZM / EPG / MZM_M'
+    assert result['litologias_tramo'][1]['traslape_m'] == pytest.approx(0.3)
+
+
+def test_positional_lithology_and_missing_interval_or_fallback():
+    db_pos = SplitLogDatabase(
+        [{'desde': Decimal('5.0'), 'hasta': Decimal('6.0'), 'lito1': None, 'lito2': 'cz', 'lito3': None}],
+        [],
+    )
+    pos = validate_sample_interval(db_pos, 1, Decimal('5.2'), Decimal('5.8'), 'CD')
+    assert pos['lito1'] is None
+    assert pos['lito2'] == 'CZ'
+    assert pos['lito3'] is None
+    assert pos['ambiguedad_litologia'] is False
+
+    db_missing = SplitLogDatabase([], [])
+    missing = validate_sample_interval(db_missing, 1, Decimal('20.0'), Decimal('21.0'), 'UCS')
+    assert missing['lito1'] is None
+    assert missing['litologia'] is None
+    assert missing['fuente_litologia'] is None
+    assert missing['litologias_tramo'] == []
+    assert missing['motivo'] == 'sin_registros'
+
+    db_fallback = SplitLogDatabase(
+        [],
+        [{'desde': Decimal('1.0'), 'hasta': Decimal('2.0'), 'tipo': 'SE', 'lito1': 'MZM', 'lito2': None, 'lito3': None}],
+    )
+    fb = validate_sample_interval(db_fallback, 1, Decimal('1.1'), Decimal('1.9'), 'UCS')
+    assert fb['fuente_litologia'] == 'estructural'
+    assert fb['lito1'] == 'MZM'
+
