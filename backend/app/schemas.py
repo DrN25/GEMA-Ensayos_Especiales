@@ -137,6 +137,11 @@ class RegistroMaestroUpdate(BaseModel):
 class RegistroMaestroResponse(RegistroMaestroBase):
     model_config = ConfigDict(from_attributes=True, extra="allow")
 
+class ProposalBoreholeResponse(BaseModel):
+    code: str
+    project: str | None
+
+
 class AssayProfileInterval(BaseModel):
     codigo: str
     tipo_clave: str | None

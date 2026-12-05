@@ -300,7 +300,7 @@ def search_verification_boreholes(
     suggestions = db.query(func.min(code).label("sondaje")).filter(code.isnot(None))
     if q.strip():
         suggestions = suggestions.filter(code_key.contains(q.strip().lower(), autoescape=True))
-    results = suggestions.group_by(code_key).order_by("sondaje").limit(25).all()
+    results = suggestions.group_by(code_key).order_by("sondaje").all()
     return [row.sondaje for row in results]
 
 
@@ -470,6 +470,32 @@ def get_registration_boreholes(db: Session = Depends(get_db)):
         ORDER BY CodigoSondaje
     """)).mappings()
     return [dict(row) for row in rows]
+
+
+@router.get("/sondajes-propuesta", response_model=list[schemas.ProposalBoreholeResponse])
+def get_proposal_boreholes(db: Session = Depends(get_db)):
+    """Lista los sondajes y proyectos reconocidos del Registro Maestro."""
+    maestro = models.RegistroMaestro
+    code = _nonblank_text(maestro.sondaje)
+    aliases = {
+        alias: project
+        for project, names in _SUMMARY_PROJECT_ALIASES.items()
+        for alias in names
+    }
+    project = case(aliases, value=func.lower(_nonblank_text(maestro.proyecto)))
+    source = db.query(
+        code.label("code"), func.lower(code).label("code_key"), project.label("project"),
+    ).filter(code.isnot(None)).subquery()
+    rows = db.query(
+        func.min(source.c.code).label("code"),
+        func.min(source.c.project).label("project"),
+        func.count(source.c.project.distinct()).label("project_count"),
+    ).group_by(source.c.code_key).order_by("code").all()
+
+    return [
+        {"code": row.code, "project": row.project if row.project_count == 1 else None}
+        for row in rows
+    ]
 
 
 @router.get("/validar-muestra")

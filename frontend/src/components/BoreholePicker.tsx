@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 
 export interface Borehole {
-  id: number;
+  id?: number;
   code: string;
   project: string | null;
 }
@@ -65,7 +65,7 @@ export default function BoreholePicker({ holes, selected, disabled, placeholder,
         ? event.key === 'ArrowDown' ? 0 : matches.length - 1
         : Math.max(0, Math.min(matches.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)));
       setActive(next);
-      document.getElementById(listId + '-' + matches[next].id)?.scrollIntoView({ block: 'nearest' });
+      document.getElementById(listId + '-' + next)?.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter' && expanded) {
       const exact = matches.find(hole => hole.code.toLowerCase() === term);
       const choice = matches[active] ?? exact ?? (query.trim() ? { id: 0, code: query.trim(), project: null } : undefined);
@@ -98,7 +98,7 @@ export default function BoreholePicker({ holes, selected, disabled, placeholder,
           aria-expanded={expanded}
           aria-controls={expanded ? listId : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={expanded && matches[active] ? listId + '-' + matches[active].id : undefined}
+          aria-activedescendant={expanded && matches[active] ? listId + '-' + active : undefined}
           autoComplete="off"
           maxLength={100}
           disabled={disabled}
@@ -120,15 +120,18 @@ export default function BoreholePicker({ holes, selected, disabled, placeholder,
       {expanded && (
         <div className="absolute inset-x-0 z-30 overflow-hidden rounded-lg border border-navy-800 bg-navy-950 shadow-xl">
           <ul id={listId} role="listbox" aria-label="Sondajes disponibles" className="max-h-60 overflow-y-auto overscroll-contain p-1" onWheel={event => event.stopPropagation()}>
-            {matches.map((hole, index) => (
-              <li key={hole.id} id={listId + '-' + hole.id} role="option" aria-selected={selected?.id === hole.id}
-                className={'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm ' +
-                  (active === index || selected?.id === hole.id ? 'bg-sky-500/10 text-sky-400' : 'text-slate-100 hover:bg-navy-800/60')}
-                onMouseDown={event => event.preventDefault()} onClick={() => select(hole)}>
-                <span className="font-mono">{hole.code}</span>
-                {hole.project && <span className="truncate text-xs text-slate-400">{hole.project}</span>}
-              </li>
-            ))}
+            {matches.map((hole, index) => {
+              const isSelected = selected?.code === hole.code && selected.id === hole.id;
+              return (
+                <li key={hole.id ?? hole.code} id={listId + '-' + index} role="option" aria-selected={isSelected}
+                  className={'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm ' +
+                    (active === index || isSelected ? 'bg-sky-500/10 text-sky-400' : 'text-slate-100 hover:bg-navy-800/60')}
+                  onMouseDown={event => event.preventDefault()} onClick={() => select(hole)}>
+                  <span className="font-mono">{hole.code}</span>
+                  {hole.project && <span className="truncate text-xs text-slate-400">{hole.project}</span>}
+                </li>
+              );
+            })}
             {query.trim() && !holes.some(h => h.code.toLowerCase() === term) && (
               <li role="option" aria-selected={false} className="cursor-pointer rounded-md px-3 py-2 text-sm font-semibold text-sky-400 hover:bg-sky-500/10"
                 onMouseDown={event => event.preventDefault()} onClick={selectTyped}>

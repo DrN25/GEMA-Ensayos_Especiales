@@ -42,6 +42,11 @@ const coordinateFields = [
   { key: 'elevation', label: 'Elevación (msnm)', digits: 4, example: '3737,00' },
 ] as const;
 
+function acceptsProposalCoordinate(value: string, digits: number) {
+  const match = /^(\d+)(?:,\d*)?$/.exec(value);
+  return value === '' || Boolean(match && match[1].length <= digits);
+}
+
 function formatCoordinate(value: string, digits: number) {
   const match = /^(-?)(\d+)(?:[.,](\d+))?$/.exec(value.trim());
   if (!match || match[2].length !== digits) return null;
@@ -482,11 +487,13 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
   const [holes, setHoles] = useState<Borehole[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [request, setRequest] = useState(0);
-  const [holeId, setHoleId] = useState('');
-  const [customHole, setCustomHole] = useState<Borehole | null>(null);
+  const [hole, setHole] = useState<Borehole>();
   const [projectId, setProjectId] = useState('');
+  const automaticProject = mode === 'propuesta'
+    ? projectOptions.find(option => option.id === hole?.project)?.name
+    : undefined;
   const project = projectOptions.find(option => option.id === projectId);
-  const projectMissing = !project;
+  const projectMissing = !automaticProject && !project;
   const projectCode = project?.code;
   const saveUnavailableReason = mode === 'registro' && project?.code === null ? charcasCodeNotice : undefined;
   const projectNotice = projectMissing ? 'Selecciona el proyecto para continuar.' : saveUnavailableReason;
@@ -496,7 +503,6 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [coordinates, setCoordinates] = useState({ east: '', north: '', elevation: '' });
-  const hole = customHole ?? holes.find(item => String(item.id) === holeId);
   const [validationRequest, setValidationRequest] = useState(0);
   const [validation, setValidation] = useState<{ key: string; result: SampleValidation | null } | null>(null);
   const startDepth = parseDepth(from);
@@ -508,9 +514,14 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
     : startDepth !== null && endDepth !== null && endDepth <= startDepth
       ? 'Hasta debe ser mayor que Desde.'
       : undefined;
-  const east = formatCoordinate(coordinates.east, 6);
-  const north = formatCoordinate(coordinates.north, 7);
-  const elevation = formatCoordinate(coordinates.elevation, 4);
+  const isProposal = mode === 'propuesta';
+  function readCoordinate(value: string, digits: number) {
+    if (!isProposal) return formatCoordinate(value, digits);
+    return value && !value.endsWith(',') && acceptsProposalCoordinate(value, digits) ? value : null;
+  }
+  const east = readCoordinate(coordinates.east, 6);
+  const north = readCoordinate(coordinates.north, 7);
+  const elevation = readCoordinate(coordinates.elevation, 4);
   const coordinatesValid = east !== null && north !== null && elevation !== null;
   const hasFormatErrors = Boolean(fromError || toError
     || coordinates.east.trim() && east === null
@@ -571,7 +582,8 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
 
   useEffect(() => {
     const controller = new AbortController();
-    authFetch(apiBase + '/api/ensayos/sondajes-registro', { signal: controller.signal })
+    const endpoint = mode === 'propuesta' ? '/api/ensayos/sondajes-propuesta' : '/api/ensayos/sondajes-registro';
+    authFetch(apiBase + endpoint, { signal: controller.signal })
       .then(response => {
         if (!response.ok) throw new Error('Error al consultar los sondajes');
         return response.json();
@@ -585,7 +597,7 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
         if (!controller.signal.aborted) setStatus('error');
       });
     return () => controller.abort();
-  }, [apiBase, authFetch, request]);
+  }, [apiBase, authFetch, mode, request]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -596,10 +608,9 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
           <BoreholePicker holes={holes} selected={hole} disabled={false}
             placeholder={status === 'loading' ? 'Cargando sondajes…' : 'Busca por código de sondaje'}
             onSelect={selected => {
-              const id = String(selected.id);
               if (selected.code === hole?.code && selected.id === hole.id) return;
-              setCustomHole(selected.id ? null : selected);
-              setHoleId(id);
+              setHole(selected);
+              if (mode === 'propuesta') setProjectId('');
               setSample('');
               setFrom('');
               setTo('');
@@ -607,18 +618,22 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
             }}
           />
           <Field label="Proyecto (obligatorio)">
-            <select
-              name="proyecto"
-              className={inputClass + ' aria-[invalid=true]:border-amber-500/70'}
-              value={projectId}
-              onChange={event => setProjectId(event.target.value)}
-              required
-              aria-invalid={projectMissing}
-              aria-describedby={projectNotice ? 'registration-project-warning' : undefined}
-            >
-              <option value="">Selecciona un proyecto</option>
-              {projectOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-            </select>
+            {automaticProject ? (
+              <input name="proyecto" className={inputClass} value={automaticProject} readOnly />
+            ) : (
+              <select
+                name="proyecto"
+                className={inputClass + ' aria-[invalid=true]:border-amber-500/70'}
+                value={projectId}
+                onChange={event => setProjectId(event.target.value)}
+                required
+                aria-invalid={projectMissing}
+                aria-describedby={projectNotice ? 'registration-project-warning' : undefined}
+              >
+                <option value="">Selecciona un proyecto</option>
+                {projectOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </select>
+            )}
             {projectNotice && (
               <span id="registration-project-warning" className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300">
                 <TriangleAlert size={13} aria-hidden="true" />
@@ -670,7 +685,10 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
               <div className="grid gap-3 sm:grid-cols-3">
                 {coordinateFields.map(({ key, label, digits, example }) => {
                   const value = coordinates[key];
-                  const formatted = formatCoordinate(value, digits);
+                  const formatted = readCoordinate(value, digits);
+                  const formatError = isProposal
+                    ? 'Ingresa hasta ' + digits + ' dígitos enteros. Si escribes una coma, agrega los decimales.'
+                    : 'Ingresa ' + digits + ' dígitos antes del separador decimal, sin separadores de miles.';
                   return (
                     <SampleNumberInput
                       key={key}
@@ -679,16 +697,24 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
                       value={value}
                       placeholder={example}
                       required
-                      error={!value.trim() ? 'Campo obligatorio.' : formatted === null ? 'Ingresa ' + digits + ' dígitos antes del separador decimal, sin separadores de miles.' : undefined}
-                      onChange={next => setCoordinates(previous => ({ ...previous, [key]: next }))}
-                      onBlur={() => {
+                      error={!value.trim() ? 'Campo obligatorio.' : formatted === null ? formatError : undefined}
+                      onChange={next => {
+                        if (!isProposal || acceptsProposalCoordinate(next, digits)) {
+                          setCoordinates(previous => ({ ...previous, [key]: next }));
+                        }
+                      }}
+                      onBlur={isProposal ? undefined : () => {
                         if (formatted !== null) setCoordinates(previous => ({ ...previous, [key]: formatted }));
                       }}
                     />
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-slate-400">Este: 6 dígitos · Norte: 7 · Elevación: 4. Se redondean a 2 decimales.</p>
+              <p className="mt-2 text-xs text-slate-400">
+                {isProposal
+                  ? 'Máximo de dígitos enteros · Este 6, Norte 7 y Elevación 4. Decimales opcionales después de la coma.'
+                  : 'Este: 6 dígitos · Norte: 7 · Elevación: 4. Se redondean a 2 decimales.'}
+              </p>
             </div>
           </div>
 
@@ -738,14 +764,14 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
 
       <Section number={3} tone={mode === 'propuesta' ? sectionTones.lab : laboratoryTone} title={mode === 'registro' && assay ? 'Laboratorio · ' + assayFormatLabels[assay] : 'Laboratorio'} icon={<Cylinder size={18} />}>
         {mode === 'propuesta' ? (
-          <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} project={project?.name} sampleNumber={sample}
+          <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} project={automaticProject || project?.name} sampleNumber={sample}
             from={from} to={to} />
         ) : assay
           ? (
             <>
               {!laboratoryEnabled && <p className="mb-3 text-xs text-slate-400">{sampleReady ? 'Completa el proyecto para habilitar el ingreso de mediciones.' : 'Valida la muestra para habilitar el ingreso de mediciones.'}</p>}
               <fieldset disabled={!laboratoryEnabled} className="min-w-0 disabled:opacity-60">
-                <LaboratoryForm key={holeId + ':' + assay} assay={assay} lab={lab} onLabChange={setLab} code={code} from={from} to={to} lithology={result?.litologia ?? null}
+                <LaboratoryForm key={(hole?.id || hole?.code || '') + ':' + assay} assay={assay} lab={lab} onLabChange={setLab} code={code} from={from} to={to} lithology={result?.litologia ?? null}
                   apiBase={apiBase} sampleData={sampleData} saveUnavailableReason={saveUnavailableReason} onSaved={saved => {
                     setSample('');
                     onSaved(saved);

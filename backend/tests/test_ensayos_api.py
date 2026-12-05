@@ -5,6 +5,7 @@ Utiliza el fixture `client` con base de datos en memoria para aislamiento 100% s
 """
 import pytest
 from app.core.rules import validate_record_qaqc, calculate_derived_fields, clamp_value
+from app.models import RegistroMaestro
 
 def test_root_and_health(client):
     res = client.get("/")
@@ -91,6 +92,35 @@ def test_legacy_aliases(client):
 def test_legacy_audit_routes_are_retired(client):
     assert client.get("/api/auditoria/history").status_code == 404
     assert client.post("/api/auditoria/importar-excel-bulk").status_code == 404
+
+def test_proposal_boreholes_use_only_recognized_master_projects(client, db_session):
+    records = [
+        ("DRILL-01", "Proyecto Geotecnico"),
+        (" drill-01 ", " FERRO "),
+        ("DRILL-01", "FRBB"),
+        ("DRILL-02", "Proyecto Geotecnico"),
+        ("DRILL-03", "CHALCO"),
+        ("DRILL-03", "CHARCAS"),
+        ("DRILL-04", "CHABB"),
+        ("DRILL-05", " Charcas "),
+        ("  ", "FERRO"),
+    ]
+    db_session.add_all([
+        RegistroMaestro(idd=index, sondaje=code, proyecto=project)
+        for index, (code, project) in enumerate(records, 1)
+    ])
+    db_session.flush()
+
+    response = client.get("/api/ensayos/sondajes-propuesta")
+    assert response.status_code == 200
+    assert response.json() == [
+        {"code": "DRILL-01", "project": "ferro"},
+        {"code": "DRILL-02", "project": None},
+        {"code": "DRILL-03", "project": None},
+        {"code": "DRILL-04", "project": "chalco"},
+        {"code": "DRILL-05", "project": "charcas"},
+    ]
+
 
 def test_ensayos_stats(client):
     res = client.get("/api/ensayos/stats")

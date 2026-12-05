@@ -67,6 +67,22 @@ def test_verification_filters_exact_borehole_and_preserves_original_rows(client,
         assert [row["idd"] for row in selected["filas"]] == [idd]
 
 
+def test_verification_borehole_search_lists_every_matching_code(client, db_session):
+    codes = [f"TEST-{index:02}" for index in range(1, 33)]
+    db_session.add_all([
+        RegistroMaestro(idd=index, sondaje=code) for index, code in enumerate(codes, 1)
+    ])
+    db_session.add(RegistroMaestro(idd=33, sondaje="OTHER-01"))
+    db_session.add(RegistroMaestro(idd=34, sondaje=" test-32 "))
+    db_session.flush()
+
+    route = "/api/ensayos/verificar/sondajes"
+    response = client.get(route)
+    assert response.status_code == 200
+    assert response.json() == ["OTHER-01", *codes]
+    assert client.get(route, params={"q": "test"}).json() == codes
+
+
 def test_verification_counts_all_filtered_rows_before_paginating(client, db_session):
     db_session.add_all([
         RegistroMaestro(idd=idd, sondaje="H-01", codigo_muestra="H-01-UCS-M01",
