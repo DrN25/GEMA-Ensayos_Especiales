@@ -107,7 +107,7 @@ def test_save_history_and_retry_keep_one_file_per_slot(photo_setup):
                             solicitud_id=request_id, imagenes={'antes': before, 'despues': after})
     issued = save(emission, db, actor)
     stored = db.get(Report, issued['id_reporte'])
-    assert stored.version_plantilla == 'ucs-v2'
+    assert stored.version_plantilla == 'ucs-v3'
     assert 'google_drive' in stored.datos_emitidos
     assert 'data:image' not in stored.datos_emitidos and 'Bearer' not in stored.datos_emitidos
     assert save(emission, db, actor)['id_reporte'] == issued['id_reporte']
@@ -205,7 +205,7 @@ def test_optional_images_keep_template_and_signatures(photo_setup):
     db, actor, _ = photo_setup
     issued = save(SaveEmission(codigo_muestra='DH-UCS-M01', numero_informe='P2', fecha_emision=date.today(),
                                ejecutor='Ana Pérez', supervisor='Carlos García', solicitud_id=uuid4()), db, actor)
-    assert db.get(Report, issued['id_reporte']).version_plantilla == 'ucs-v2'
+    assert db.get(Report, issued['id_reporte']).version_plantilla == 'ucs-v3'
     assert '<figure' not in issued['html'] and '<figcaption' not in issued['html']
     for text in ('Ana Pérez', 'Ejecutor del Ensayo', 'Carlos García', 'Supervisor de Laboratorio'):
         assert text in issued['html']
@@ -385,12 +385,12 @@ def test_http_history_photo_is_private_and_releases_transfer_limit(monkeypatch):
 
 
 @pytest.mark.parametrize('kind,code,folder_key,abbreviation,version', [
-    ('UCS', 'MULTI-UCS-M01', 'ucs', 'UCS', 'ucs-v2'),
-    ('Corte directo', 'MULTI-CD-M01', 'corte-directo', 'CD', 'corte-directo-v1'),
-    ('Compresión triaxial', 'MULTI-TX-M01', 'compresion-triaxial', 'TX', 'compresion-triaxial-v1'),
-    ('Tracción indirecta', 'MULTI-TI-M01', 'traccion-indirecta', 'TI', 'traccion-indirecta-v1'),
+    ('UCS', 'MULTI-UCS-M01', 'ucs', 'UCS', 'ucs-v3'),
+    ('Corte directo', 'MULTI-CD-M01', 'corte-directo', 'CD', 'corte-directo-v3'),
+    ('Compresión triaxial', 'MULTI-TX-M01', 'compresion-triaxial', 'TX', 'compresion-triaxial-v3'),
+    ('Tracción indirecta', 'MULTI-TI-M01', 'traccion-indirecta', 'TI', 'traccion-indirecta-v2'),
     # CE uses UCS in its code but must keep its own template and Drive folder.
-    ('Determinación de constantes elásticas', 'MULTI-UCS-M02', 'constantes-elasticas', 'CE', 'constantes-elasticas-v1'),
+    ('Determinación de constantes elásticas', 'MULTI-UCS-M02', 'constantes-elasticas', 'CE', 'constantes-elasticas-v2'),
 ])
 def test_complete_photo_flow_for_each_assay_type(photo_setup, monkeypatch, kind, code, folder_key, abbreviation, version):
     db, actor, store = photo_setup
@@ -405,7 +405,7 @@ def test_complete_photo_flow_for_each_assay_type(photo_setup, monkeypatch, kind,
                   ejecutor='Ana Pérez', supervisor='Carlos García')
     # Ordinary reports omit the whole photo section in every assay type.
     empty = preview(PreviewEmission(**common), db, actor)['html']
-    assert '<figure' not in empty and '<figcaption' not in empty
+    assert 'data-report-photo=' not in empty and 'class="fotos"' not in empty
     assert empty.count('class="firmas firmas-comunes"') == 1
     local = dict(antes={'ancho': 200, 'alto': 100}, despues={'ancho': 200, 'alto': 100})
     monkeypatch.setattr(images, 'storage', lambda: pytest.fail('Preview must not connect to Drive'))
@@ -434,6 +434,8 @@ def test_complete_photo_flow_for_each_assay_type(photo_setup, monkeypatch, kind,
     assert {value['bucket'] for value in snapshot['imagenes'].values()} == {'folder-' + folder_key}
     assert issued['html'].count('data-report-photo=') == 2
     assert issued['html'].count('class="firmas firmas-comunes"') == 1
+    if abbreviation == 'CD':
+        assert issued['html'].index('data-report-charts') < issued['html'].index('class="fotos"')
     assert get_report(report.id_reporte, db)['html'] == issued['html']
     for position in ('antes', 'despues'):
         stream, size = images.download_image(db, refs[position])

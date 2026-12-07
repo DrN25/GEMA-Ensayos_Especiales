@@ -1,9 +1,12 @@
-import { Fragment, useEffect, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, FlaskConical, List, Search, Table2, X } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, FileText, FlaskConical, List, Search, Table2, X } from 'lucide-react';
 import { API_BASE, responseError, useAuth } from '../../auth/AuthContext';
 import { assayTypes } from '../../config/registrationFormats';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
 import { COLUMNS_SCHEMA } from '../grid/schema/columns';
+import { authPrimaryClass } from '../../auth/AuthFields';
+import ReportEmissionForm from '../reports/ReportEmissionForm';
+import type { ReportAssaySelection } from '../reports/reportApi';
 import VerificationBoreholePicker from './VerificationBoreholePicker';
 import BoreholeProfile from './BoreholeProfile';
 import { isSameAssay, type AssayIdentity } from './profileLayout';
@@ -117,7 +120,11 @@ function RowDetails({ row }: { row: VerificationRow }) {
   );
 }
 
-function ResultTable({ data, onPage }: { data: VerificationData; onPage: (page: number) => void }) {
+function ResultTable({ data, onPage, onReport }: {
+  data: VerificationData;
+  onPage: (page: number) => void;
+  onReport?: () => void;
+}) {
   const [expanded, setExpanded] = useState(() => new Set<number>());
 
   function toggleRow(idd: number) {
@@ -136,15 +143,22 @@ function ResultTable({ data, onPage }: { data: VerificationData; onPage: (page: 
           <Table2 size={17} className="text-sky-600 dark:text-sky-400" aria-hidden="true" />
           Resultados del Registro Maestro
         </h2>
-        <nav aria-label="Paginación de filas" className="flex items-center gap-2 whitespace-nowrap">
-          <button type="button" className={navigationClass} disabled={data.pagina <= 1} onClick={() => onPage(data.pagina - 1)}>
-            <ChevronLeft size={15} aria-hidden="true" /> Anterior
-          </button>
-          <span className="text-xs tabular-nums text-slate-400">{data.pagina} / {data.paginas}</span>
-          <button type="button" className={navigationClass} disabled={data.pagina >= data.paginas} onClick={() => onPage(data.pagina + 1)}>
-            Siguiente <ChevronRight size={15} aria-hidden="true" />
-          </button>
-        </nav>
+        <div className="flex flex-wrap items-center gap-2">
+          {onReport && (
+            <button type="button" aria-haspopup="dialog" className={authPrimaryClass} onClick={onReport}>
+              <FileText size={16} aria-hidden="true" /> Generar reporte
+            </button>
+          )}
+          <nav aria-label="Paginación de filas" className="flex items-center gap-2 whitespace-nowrap">
+            <button type="button" className={navigationClass} disabled={data.pagina <= 1} onClick={() => onPage(data.pagina - 1)}>
+              <ChevronLeft size={15} aria-hidden="true" /> Anterior
+            </button>
+            <span className="text-xs tabular-nums text-slate-400">{data.pagina} / {data.paginas}</span>
+            <button type="button" className={navigationClass} disabled={data.pagina >= data.paginas} onClick={() => onPage(data.pagina + 1)}>
+              Siguiente <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          </nav>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -206,6 +220,9 @@ export default function VerifyAssay() {
   const [borehole, setBorehole] = useState('');
   const [filter, setFilter] = useState('');
   const [selectedAssay, setSelectedAssay] = useState<AssayIdentity | null>(null);
+  const reportDialog = useRef<HTMLDialogElement>(null);
+  const [reportSelection, setReportSelection] = useState<ReportAssaySelection | null>(null);
+  const [reportPending, setReportPending] = useState(false);
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [success, setSuccess] = useState<{ request: string; borehole: string; data: VerificationData } | null>(null);
@@ -221,6 +238,16 @@ export default function VerifyAssay() {
   const metadata = success?.borehole === borehole ? success.data : null;
   const data = success?.request === requestKey ? success.data : null;
   const error = failure?.request === requestKey ? failure.message : null;
+
+  function openReport() {
+    if (!selectedAssay) return;
+    setReportSelection({
+      codigo_muestra: selectedAssay.codigo,
+      sondaje: borehole,
+      tipo_clave: selectedAssay.tipo_clave ?? undefined,
+    });
+    reportDialog.current?.showModal();
+  }
 
   function selectAssay(assay: AssayIdentity | null) {
     setSelectedAssay(current => assay && !isSameAssay(current, assay) ? assay : null);
@@ -334,7 +361,8 @@ export default function VerifyAssay() {
       )}
 
       {data?.filas.length ? (
-        <ResultTable key={requestKey} data={data} onPage={next => { setPage(next); setAttempt(current => current + 1); }} />
+        <ResultTable key={requestKey} data={data} onReport={selectedAssay ? openReport : undefined}
+          onPage={next => { setPage(next); setAttempt(current => current + 1); }} />
       ) : (
         <div className="glass-panel flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border border-navy-800 px-4 py-7 text-center">
           <Search size={24} className="text-slate-400" aria-hidden="true" />
@@ -349,6 +377,23 @@ export default function VerifyAssay() {
           )}
         </div>
       )}
+
+      <dialog ref={reportDialog} aria-labelledby="verify-report-title"
+        onCancel={event => { if (reportPending) event.preventDefault(); }}
+        onClose={() => { setReportSelection(null); setReportPending(false); }}
+        className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-5xl overflow-y-auto rounded-2xl border border-navy-800 bg-navy-950 text-slate-100 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm sm:w-[calc(100%-2rem)]">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-navy-800 bg-navy-950 px-4 py-3 sm:px-5">
+          <h2 id="verify-report-title" className="flex items-center gap-2 text-lg font-bold">
+            <FileText size={19} className="text-sky-600 dark:text-sky-400" aria-hidden="true" /> Generar reporte
+          </h2>
+          <button type="button" className={navigationClass} disabled={reportPending} onClick={() => reportDialog.current?.close()}>
+            <X size={16} aria-hidden="true" /> Cerrar
+          </button>
+        </div>
+        <div className="p-4 sm:p-5">
+          {reportSelection && <ReportEmissionForm selection={reportSelection} onPendingChange={setReportPending} />}
+        </div>
+      </dialog>
     </div>
   );
 }

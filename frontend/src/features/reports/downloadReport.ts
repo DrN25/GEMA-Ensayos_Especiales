@@ -32,8 +32,9 @@ async function drawPage(sheet: HTMLElement, css: string) {
   return result;
 }
 
-export async function createReportPdf(html: string): Promise<Blob> {
-  const { jsPDF } = await import('jspdf');
+async function visitReportPages(
+  html: string, visit: (sheet: HTMLElement, css: string) => void | Promise<void>,
+) {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
   frame.setAttribute('aria-hidden', 'true');
@@ -62,17 +63,23 @@ export async function createReportPdf(html: string): Promise<Blob> {
     const css = Array.from(frameDoc.querySelectorAll('head style'), style => style.textContent).join('\n');
     const rows = Array.from(table.rows);
     const annexes = Array.from(content.querySelectorAll('.fotos, .firmas'));
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-    let page = 0;
+    const charts = content.querySelector('[data-report-charts]');
+    const firstPageOnly = Array.from(content.querySelectorAll('[data-report-first-page]'));
+    const hasPhotos = Boolean(content.querySelector('.fotos'));
     const fits = () => sheet.getBoundingClientRect().height <= A4.height * pixelsPerMillimetre + 0.5;
-    async function addPage() {
+    const addPage = async () => {
       if (!fits()) throw new Error('El contenido supera el espacio disponible en una página A4.');
-      const image = await drawPage(sheet!, css);
-      if (page++) pdf.addPage();
-      pdf.addImage(image, 'JPEG', 0, 0, A4.width, A4.height, undefined, 'FAST');
-    }
+      await visit(sheet, css);
+    };
+    const continueReport = async () => {
+      await addPage();
+      firstPageOnly.forEach(node => node.remove());
+      charts?.remove();
+      sheet.removeAttribute('aria-labelledby');
+      sheet.setAttribute('aria-label', 'Continuación del reporte');
+    };
 
-    if (fits()) {
+    if (fits() && !(charts && hasPhotos)) {
       await addPage();
     } else {
       annexes.forEach(node => node.remove());
@@ -82,23 +89,58 @@ export async function createReportPdf(html: string): Promise<Blob> {
         if (!fits()) {
           row.remove();
           if (!table.rows.length) throw new Error('Una corrida supera el espacio disponible en A4.');
-          await addPage();
+          await continueReport();
           table.replaceChildren(row);
         }
+      }
+      // If all results stayed on the chart page, start the photos on the next sheet.
+      if (charts?.isConnected && hasPhotos) {
+        await continueReport();
+        results.remove();
       }
       content.append(...annexes);
       if (!fits()) {
         annexes.forEach(node => node.remove());
-        if (table.rows.length) await addPage();
+        if (table.isConnected && table.rows.length) await continueReport();
         results.remove();
         content.append(...annexes);
       }
       await addPage();
     }
-    return pdf.output('blob');
   } finally {
     frame.remove();
   }
+}
+
+export async function createReportPreview(html: string): Promise<string> {
+
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const pages = doc.createDocumentFragment();
+  let pageNumber = 0;
+  await visitReportPages(html, sheet => {
+    const page = doc.importNode(sheet, true);
+    const suffix = '-pagina-' + ++pageNumber;
+    page.querySelectorAll('[id]').forEach(element => { element.id += suffix; });
+    for (const element of [page, ...page.querySelectorAll('[aria-labelledby]')]) {
+      const references = element.getAttribute('aria-labelledby');
+      if (references) element.setAttribute('aria-labelledby', references.split(/\s+/).map(id => id + suffix).join(' '));
+    }
+    pages.append(page);
+  });
+  doc.body.replaceChildren(pages);
+  return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
+
+export async function createReportPdf(html: string): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  let page = 0;
+  await visitReportPages(html, async (sheet, css) => {
+    const image = await drawPage(sheet, css);
+    if (page++) pdf.addPage();
+    pdf.addImage(image, 'JPEG', 0, 0, A4.width, A4.height, undefined, 'FAST');
+  });
+  return pdf.output('blob');
 }
 
 export async function downloadReport(html: string, reportId: number, code: string, assayAbbreviation: string) {

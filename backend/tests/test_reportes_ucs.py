@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.models import RegistroMaestro
+from app.routers.ensayos import get_assay_verification, get_verification_profile
 from app.reportes.router import (
     FORMATS, SOURCE_FIELDS, Emission, Report, ReportBase, SaveEmission, get_report, history, preview, sample, save,
-    search, search_filters,
+    render_html, search, search_filters, snapshot,
 )
 
 
@@ -50,6 +51,7 @@ def test_ucs_report_retains_repetitions_and_issued_data(report_db):
     }]
     html = preview(Emission(**data), db)["html"]
     assert "TBX_TBX_MZH" in html and "&lt;ASTM&gt;" in html
+    assert "data-report-charts" not in html
     assert "E 100.0\nN 200.0\nElev. 300.0" in html
     assert "<td>0.0</td>" in html and "<td>29.5</td>" in html
     assert "<td>None</td>" not in html
@@ -69,7 +71,7 @@ def test_ucs_report_retains_repetitions_and_issued_data(report_db):
     historical_item = history(q=code, page=1, db=db)["items"][0]
     assert historical_item["sondaje"] == "FEGT20-001"
     assert historical_item["tipo_ensayo"] == "Compresión uniaxial"
-    assert historical_item["version_plantilla"] == "ucs-v2"
+    assert historical_item["version_plantilla"] == "ucs-v3"
     assert get_report(issued["id_reporte"], db)["sigla_ensayo"] == "UCS"
     assert "datos_emitidos" not in historical_item
 
@@ -78,6 +80,30 @@ def test_ucs_report_retains_repetitions_and_issued_data(report_db):
     with pytest.raises(HTTPException, match="exclusivamente") as error:
         preview(Emission(**data), db)
     assert error.value.status_code == 422
+
+
+@pytest.mark.parametrize("kind,historical_version", [
+    ("UCS", "ucs-v1"),
+    ("UCS", "ucs-v2"),
+    ("Corte directo", "corte-directo-v1"),
+    ("Compresión triaxial", "compresion-triaxial-v1"),
+    ("Tracción indirecta", "traccion-indirecta-v1"),
+    ("Determinación de constantes elásticas", "constantes-elasticas-v1"),
+])
+def test_compact_typography_applies_only_to_new_report_versions(report_db, kind, historical_version):
+    code = "TEST-A4-M01"
+    report_db.add(RegistroMaestro(idd=1, codigo_muestra=code, tipo_ensayo=kind, sondaje="TEST-A4", proyecto="FRBB"))
+    report_db.flush()
+    payload = Emission(codigo_muestra=code, numero_informe="A4-01", fecha_emision=date(2026, 12, 6))
+    data, current_format = snapshot(report_db, payload)
+    compact = preview(payload, report_db)["html"]
+    historical = render_html(data, historical_version)
+    assert compact == render_html(data, current_format.version)
+    assert "font-size: 10.125pt;" in compact
+    assert "font-size: 8.625pt;" in compact
+    assert ".nombre-proyecto { font-size: 16pt; }" in compact
+    assert "font-size: 8.625pt;" not in historical
+    assert "font-size: 11.5pt;" in historical
 
 
 def test_search_includes_other_types_and_checks_all_rows_per_code(report_db):
@@ -140,9 +166,15 @@ def test_direct_shear_uses_its_own_version_and_eight_fields_per_run(report_db):
     ]
     issued = save(emission, db, SimpleNamespace(id=10, usuario="TEST_CD"))
     stored = db.get(Report, issued["id_reporte"])
-    assert stored.version_plantilla == "corte-directo-v1"
+    assert stored.version_plantilla == "corte-directo-v3"
     assert issued["sigla_ensayo"] == "CD"
+    assert html.count("data-report-charts") == 1
+    assert "Envolvente de Mohr-Coulomb" in html
+    assert "DATOS SIMULADOS" not in html
+    assert html.count("data-report-first-page") == 3
+    assert html.index("</table>") < html.index("data-report-charts") < html.index('class="firmas firmas-comunes"')
     data = json.loads(stored.datos_emitidos)
+    assert "data-report-charts" not in render_html(data, "corte-directo-v2")
     assert [row["idd"] for row in data["corridas"]] == [21, 22]
     assert set(data["corridas"][0]) == {"idd", *measurements.keys()}
     assert get_report(issued["id_reporte"], db) == issued
@@ -150,9 +182,9 @@ def test_direct_shear_uses_its_own_version_and_eight_fields_per_run(report_db):
 
 
 @pytest.mark.parametrize("kind,code,version,abbreviation,columns", [
-    ("Compresión triaxial", "DH-TX-M01", "compresion-triaxial-v1", "TX", 7),
-    ("Tracción indirecta", "DH-TI-M01", "traccion-indirecta-v1", "TI", 4),
-    ("Determinación de constantes elásticas", "DH-UCS-M02", "constantes-elasticas-v1", "CE", 7),
+    ("Compresión triaxial", "DH-TX-M01", "compresion-triaxial-v3", "TX", 7),
+    ("Tracción indirecta", "DH-TI-M01", "traccion-indirecta-v2", "TI", 4),
+    ("Determinación de constantes elásticas", "DH-UCS-M02", "constantes-elasticas-v2", "CE", 7),
 ])
 def test_new_report_formats(report_db, kind, code, version, abbreviation, columns):
     db = report_db
@@ -169,6 +201,10 @@ def test_new_report_formats(report_db, kind, code, version, abbreviation, column
     assert sample(codigo_muestra=code, db=db)["tipo_ensayo"] == kind
     emission = Emission(codigo_muestra=code, numero_informe="TEST-1", fecha_emision=date(2026, 11, 17))
     preview_html = preview(emission, db)["html"]
+    if abbreviation == "TX":
+        assert preview_html.count('class="triaxial-circulo"') == 2
+        assert 'class="triaxial-ajuste"' not in preview_html
+        assert "Sin envolvente ajustada" in preview_html
     body = preview_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
     rows = re.findall(r"<tr>(.*?)</tr>", body, flags=re.S)
     assert [re.findall(r"<td>(.*?)</td>", row) for row in rows] == [[str(v) for v in values.values()]] * 2
@@ -179,6 +215,84 @@ def test_new_report_formats(report_db, kind, code, version, abbreviation, column
     assert stored.version_plantilla == version
     assert json.loads(stored.datos_emitidos)["corridas"] == [{"idd": idd, **values} for idd in (11, 12)]
     assert get_report(stored.id_reporte, db) == issued
+
+
+def test_triaxial_plots_use_only_valid_stresses_from_the_issued_rows(report_db):
+    code = "DH-TX-M04"
+    pairs = [(2, 68), (5, 80), (8, 92), (12, 108), (None, 77)]
+    report_db.add_all(
+        RegistroMaestro(idd=idd, codigo_muestra=code, tipo_ensayo="Compresión triaxial", sondaje="DH",
+                        triaxial_carga_confinamiento=sigma3, triaxial_esfuerzo_maximo=sigma1)
+        for idd, (sigma3, sigma1) in enumerate(pairs, 1)
+    )
+    report_db.flush()
+    emission = SaveEmission(
+        codigo_muestra=code, numero_informe="TX-04", fecha_emision=date(2026, 12, 6), solicitud_id=uuid4(),
+    )
+    issued = save(emission, report_db, SimpleNamespace(id=1, usuario="TEST_TX"))
+    html = issued["html"]
+    assert html.count('data-report-charts') == 1
+    assert "Círculos de Mohr y envolvente Mohr-Coulomb" in html
+    assert "Envolvente en el plano σ1–σ3" in html
+    assert html.count('class="triaxial-circulo"') == html.count('class="triaxial-punto"') == 4
+    assert html.count('class="triaxial-ajuste"') == 2
+    assert "c = 15 MPa" in html and "φ = 36.87°" in html and "σ₁ = 4 σ₃ + 60" in html
+    assert "Filas omitidas en los gráficos por esfuerzos incompletos o inválidos: 1." in html
+    assert html.index("</table>") < html.index("data-report-charts") < html.index('class="firmas firmas-comunes"')
+    data = json.loads(report_db.get(Report, issued["id_reporte"]).datos_emitidos)
+    assert len(data["corridas"]) == 5
+    assert "data-report-charts" not in render_html(data, "compresion-triaxial-v2")
+    assert get_report(issued["id_reporte"], report_db)["html"] == html
+
+
+def test_reports_share_triaxial_identity_with_borehole_verification(report_db):
+    db = report_db
+    code, hole = "DH-01-TRX-M07", "DH-01"
+    db.add_all(
+        RegistroMaestro(
+            idd=index, codigo_muestra=code + stage, tipo_ensayo=kind, sondaje=hole,
+            desde=47.51, hasta=47.77, triaxial_carga_confinamiento=index, triaxial_esfuerzo_maximo=60 + index * 4,
+        )
+        for index, (stage, kind) in enumerate([
+            ("A", "Compresión triaxial"), ("B", "TX"), ("B", "Compresión triaxial"),
+        ], 1)
+    )
+    db.flush()
+    assert search(q=code + "B", db=db) == [{
+        "codigo_muestra": code, "sondaje": hole, "tipos_ensayo": ["Compresión triaxial"],
+        "estado_plantilla": "disponible",
+    }]
+    assert sample(codigo_muestra=code + "A", db=db)["corridas"] == 3
+
+    # The same base code in a different borehole or assay type is outside the selection.
+    db.add_all([
+        RegistroMaestro(idd=4, codigo_muestra=code + "C", tipo_ensayo="Compresión triaxial", sondaje="DH-02",
+                        desde=47.51, hasta=47.77),
+        RegistroMaestro(idd=5, codigo_muestra=code, tipo_ensayo="UCS", sondaje=hole, desde=47.51, hasta=47.77),
+    ])
+    db.flush()
+    profile = get_verification_profile(sondaje=hole, db=db)
+    marker = next(item for item in profile.intervalos if item.tipo_clave == "TX")
+    assert marker.codigo == code
+    verified = get_assay_verification(
+        sondaje=hole, tipo=None, codigo_ensayo=marker.codigo, tipo_seleccion=marker.tipo_clave, pagina=1, db=db,
+    )
+    selection = {"codigo_muestra": marker.codigo, "sondaje": hole, "tipo_clave": marker.tipo_clave}
+    assert sample(**selection, db=db)["corridas"] == 3
+    assert sample(**{**selection, "tipo_clave": "UCS"}, db=db)["corridas"] == 1
+    assert search(q=code, db=db)[0]["estado_plantilla"] == "revisar"
+
+    emission = SaveEmission(**selection, numero_informe="TX-07", fecha_emision=date(2026, 12, 6), solicitud_id=uuid4())
+    actor = SimpleNamespace(id=1, usuario="TEST_TX")
+    preview_html = preview(emission, db)["html"]
+    issued = save(emission, db, actor)
+    data = json.loads(db.get(Report, issued["id_reporte"]).datos_emitidos)
+    assert [row["idd"] for row in data["corridas"]] == [row["idd"] for row in verified["filas"]] == [1, 2, 3]
+    assert issued["codigo_muestra"] == code and issued["html"] == preview_html
+    assert save(emission, db, actor) == get_report(issued["id_reporte"], db) == issued
+    with pytest.raises(HTTPException) as conflict:
+        save(emission.model_copy(update={"tipo_clave": "UCS"}), db, actor)
+    assert conflict.value.status_code == 409
 
 
 def test_report_filters_use_master_values_and_preserve_mixed_type_diagnostics(report_db):

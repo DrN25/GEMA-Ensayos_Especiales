@@ -1,0 +1,42 @@
+.graficos-reporte { break-inside: avoid; }
+
+.graficos-reporte h2 {
+  margin: 0;
+  color: var(--azul-oscuro);
+  font-size: 10pt;
+  text-align: center;
+}
+
+.grafico-mohr { margin: 1.1mm 0 0; }
+.grafico-mohr svg { display: block; width: 100%; height: auto; }
+
+.graficos-triaxial {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3mm;
+  margin-top: 2mm;
+}
+
+.graficos-triaxial figure { margin: 0; }
+
+.graficos-triaxial h3 {
+  margin: 0 0 1mm;
+  color: var(--azul-oscuro);
+  font-size: 8pt;
+  text-align: center;
+}
+
+.graficos-triaxial svg { display: block; width: 100%; height: auto; }
+
+.graficos-triaxial figcaption,
+.nota-graficos {
+  color: #40536a;
+  font-size: 7pt;
+  text-align: center;
+}
+
+.graficos-triaxial figcaption { margin-top: 1mm; }
+.nota-graficos { margin: 1.4mm 0 0; }
+.referencia-mohr { color: #9d174d; font-weight: 700; }
+.referencia-sigma { color: #047857; font-weight: 700; }
+
