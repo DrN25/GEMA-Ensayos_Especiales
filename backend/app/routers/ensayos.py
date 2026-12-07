@@ -19,6 +19,7 @@ from app.services.excel_exporter import export_ensayos_to_excel
 from app.services.sample_validation import validate_sample_interval
 from app.services.assay_registration import AssayRegistration, register_assay
 from app.services.assay_excel_import import imported_measurements, same_import_identity
+from app.services.profile_lithology import lithology_color
 from app.services.assay_identity import (
     ASSAY_SERIES as _ASSAY_SERIES,
     assay_sample_key as _summary_sample_key,
@@ -261,6 +262,14 @@ def _matches_verification_borehole(sondaje: str):
     return func.lower(_nonblank_text(models.RegistroMaestro.sondaje)) == sondaje.strip().lower()
 
 
+def _verification_project(db: Session, matching_hole):
+    maestro = models.RegistroMaestro
+    project = _nonblank_text(maestro.proyecto)
+    return db.query(project).filter(matching_hole, project.isnot(None)).order_by(
+        maestro.idd.desc()
+    ).limit(1).scalar()
+
+
 def _verification_sample_key(db: Session, kind):
     code = models.RegistroMaestro.codigo_muestra
     return case((_nonblank_text(code).isnot(None), _summary_sample_key(db, code, kind)))
@@ -273,6 +282,8 @@ def get_verification_profile(
 ):
     maestro = models.RegistroMaestro
     kind = _nonblank_text(maestro.tipo_ensayo)
+    matching_hole = _matches_verification_borehole(sondaje)
+    project = _verification_project(db, matching_hole)
     rows = db.query(
         _verification_sample_key(db, kind).label("codigo"),
         _classified_assay_type(kind).label("tipo_clave"),
@@ -281,7 +292,7 @@ def get_verification_profile(
         _nonblank_text(maestro.lito2).label("lito2"),
         _nonblank_text(maestro.lito3).label("lito3"),
     ).filter(
-        _matches_verification_borehole(sondaje),
+        matching_hole,
         maestro.desde >= 0,
         maestro.hasta > maestro.desde,
     ).distinct().order_by("codigo", "tipo_clave", maestro.desde, maestro.hasta).yield_per(500)
@@ -296,18 +307,23 @@ def get_verification_profile(
         if row.codigo is None:
             continue
 
-        lithology = " / ".join(part for part in (row.lito1, row.lito2, row.lito3) if part)
         intervals = by_assay.setdefault((row.codigo, row.tipo_clave), [])
         if intervals and row.desde <= intervals[-1].hasta:
             interval = intervals[-1]
             interval.hasta = max(interval.hasta, row.hasta)
-            if lithology and lithology not in interval.litologias:
-                interval.litologias.append(lithology)
         else:
-            intervals.append(schemas.AssayProfileInterval(
-                codigo=row.codigo, tipo_clave=row.tipo_clave, desde=row.desde, hasta=row.hasta,
-                litologias=[lithology] if lithology else [],
-            ))
+            interval = schemas.AssayProfileInterval(
+                codigo=row.codigo, tipo_clave=row.tipo_clave, desde=row.desde, hasta=row.hasta, litologias=[],
+            )
+            intervals.append(interval)
+
+        levels = (row.lito1, row.lito2, row.lito3)
+        lithology = " / ".join(part for part in levels if part)
+        if lithology and lithology not in interval.litologias:
+            interval.litologias.append(lithology)
+            color = lithology_color(project, *levels)
+            if color:
+                interval.colores_litologias[lithology] = color
 
     return schemas.AssayProfileResponse(
         profundidad_total=deepest,
@@ -333,10 +349,7 @@ def get_assay_verification(
     matching_hole = _matches_verification_borehole(sondaje)
 
     types = db.query(classified).filter(matching_hole).distinct().order_by("tipo_clave").all()
-    project = _nonblank_text(maestro.proyecto)
-    recorded_project = db.query(project).filter(matching_hole, project.isnot(None)).order_by(
-        maestro.idd.desc()
-    ).limit(1).scalar()
+    recorded_project = _verification_project(db, matching_hole)
 
     rows = db.query(maestro, classified).filter(matching_hole)
     if tipo is not None:

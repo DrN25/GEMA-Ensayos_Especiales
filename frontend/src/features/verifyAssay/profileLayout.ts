@@ -10,6 +10,7 @@ export interface DepthRange {
 
 export interface AssayInterval extends AssayIdentity, DepthRange {
   litologias: string[];
+  colores_litologias?: Record<string, string>;
 }
 
 export function overlapsDepthRange(interval: DepthRange, range: DepthRange) {

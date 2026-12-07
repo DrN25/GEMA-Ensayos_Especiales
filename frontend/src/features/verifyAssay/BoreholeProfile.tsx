@@ -33,6 +33,25 @@ function fitLabel(value: string, length: number) {
   return value.length > length ? value.slice(0, length - 1) + '…' : value;
 }
 
+function visibleLithologies(interval: AssayInterval, limit: number) {
+  const labels: { lithology: string; label: string; color: string | undefined }[] = [];
+  let available = limit;
+  for (const lithology of interval.litologias) {
+    const color = interval.colores_litologias?.[lithology];
+    const prefix = color ? 4 : 2;
+    const hasMore = labels.length < interval.litologias.length - 1;
+    const textLimit = available - prefix - (hasMore ? 1 : 0);
+    if (textLimit < 2) break;
+    const label = fitLabel(lithology, textLimit);
+    labels.push({ lithology, label, color });
+    available -= label.length + prefix;
+    if (label !== lithology) break;
+  }
+  const last = labels.at(-1);
+  if (last && last.label === last.lithology && labels.length < interval.litologias.length) last.label += '…';
+  return labels;
+}
+
 interface IntervalAnchor {
   interval: AssayInterval;
   x: number;
@@ -83,8 +102,17 @@ function IntervalTooltip({ id, anchor, onEnter, onLeave }: {
         </dl>
         <dl className="rounded-lg border border-navy-800 bg-navy-900/65 p-2">
           <dt className="text-[11px] font-medium text-slate-400">Litología</dt>
-          <dd className="mt-0.5 break-words text-xs font-semibold text-slate-100">
-            {interval.litologias.join(' · ') || 'Sin litología registrada'}
+          <dd className="mt-0.5 space-y-1 break-words text-xs font-semibold text-slate-100">
+            {interval.litologias.length ? interval.litologias.map(lithology => {
+              const color = interval.colores_litologias?.[lithology];
+              return (
+                <div key={lithology} className="flex items-start gap-1.5">
+                  {color && <span aria-hidden="true" className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-500"
+                    style={{ backgroundColor: color }} />}
+                  <span className="min-w-0">{lithology}</span>
+                </div>
+              );
+            }) : 'Sin litología registrada'}
           </dd>
         </dl>
       </div>
@@ -259,11 +287,12 @@ function DepthDiagram({ intervals, maxDepth, range, onZoom, selectedAssay, onSel
                       <circle cx={labelX} cy={labelY} r={2.8} className={fill} />
                       <text x={labelTextX} y={labelY} dominantBaseline="central" className="font-mono">
                         <tspan className="assay-profile-code fill-slate-100 text-[13px] font-semibold">{codeLabel}</tspan>
-                        {lithology && (
-                          <tspan dx={7} className="assay-profile-lithology fill-slate-500 text-[11px] font-medium dark:fill-slate-400">
-                            {'· ' + fitLabel(lithology, lithologyLimit)}
+                        {visibleLithologies(interval, lithologyLimit).map(({ lithology: name, label, color }) => (
+                          <tspan key={name} dx={7} className="assay-profile-lithology fill-slate-500 text-[11px] font-medium dark:fill-slate-400">
+                            {color && <tspan aria-hidden="true" fill={color} strokeWidth={0.6} className="stroke-slate-500 dark:stroke-slate-400">■</tspan>}
+                            {(color ? ' ' : '· ') + label}
                           </tspan>
-                        )}
+                        ))}
                       </text>
                     </>
                   )}

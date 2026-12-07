@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Dict, Any
 
 class ProyectoBase(BaseModel):
@@ -148,6 +148,7 @@ class AssayProfileInterval(BaseModel):
     desde: float
     hasta: float
     litologias: list[str]
+    colores_litologias: dict[str, str] = Field(default_factory=dict)
 
 
 class AssayProfileResponse(BaseModel):

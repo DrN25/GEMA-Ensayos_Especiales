@@ -146,7 +146,8 @@ def test_profile_consolidates_repeated_intervals_and_keeps_gaps(client, db_sessi
     data = response.json()
     assert data["profundidad_total"] == 77.4
     assert data["intervalos"] == [
-        {"codigo": code, "tipo_clave": kind, "desde": top, "hasta": bottom, "litologias": ["MZH / GSK / MZQ"]}
+        {"codigo": code, "tipo_clave": kind, "desde": top, "hasta": bottom, "litologias": ["MZH / GSK / MZQ"],
+         "colores_litologias": {}}
         for code, kind, top, bottom in [
             ("TEST-01-CD-M02", "CD", 47.51, 47.77),
             ("TEST-01-TX-M07", "TX", 61.0, 61.3),
@@ -158,6 +159,79 @@ def test_profile_consolidates_repeated_intervals_and_keeps_gaps(client, db_sessi
     ]
     rows = client.get("/api/ensayos/verificar", params={"sondaje": hole, "tipo": "CD"}).json()["filas"]
     assert len([row for row in rows if row["codigo_muestra"] == "TEST-01-CD-M02"]) == 4
+
+
+def test_profile_applies_ferrobamba_colors_to_matching_lithologies_only(client, db_session):
+    ferro = [
+        (1, "FER-01-TRX-M01A", 1, 2, " mzb ", "MZB", "MZB_EQ"),
+        (2, "FER-01-TRX-M01B", 1.5, 2.5, "LMT", "GSK", "LMT_M"),
+        (3, "FER-01-CD-M01", 3, 4, "SHL", "HFL", "SHL_MA"),
+        (4, "FER-01-CD-M02", 4, 5, "SHL", "HFL", "-"),
+        (5, "FER-01-CD-M03", 5, 6, "MBX", "MBX", "MBX"),
+        (6, "FER-01-CD-M04", 6, 7, "MZM", "EPG", "—"),
+        (7, "FER-01-CD-M05", 7, 8, "LMT", "GSK", None),
+        (8, "FER-01-CD-M06", 8, 9, "MZB", "MZB", "OTRO"),
+    ]
+    db_session.add_all([
+        RegistroMaestro(idd=idd, sondaje="FER-01", codigo_muestra=code, tipo_ensayo="TX" if "TRX" in code else "CD",
+                       proyecto=" frbb " if idd == 8 else None, desde=top, hasta=bottom,
+                       lito1=first, lito2=second, lito3=third)
+        for idd, code, top, bottom, first, second, third in ferro
+    ])
+    for idd, name in enumerate(("Chalco", "Charcas"), 9):
+        db_session.add(RegistroMaestro(idd=idd, sondaje=f"TEST-{idd}", codigo_muestra=f"TEST-{idd}-CD-M01",
+                                       tipo_ensayo="CD", proyecto=name, desde=1, hasta=2,
+                                       lito1="MZB", lito2="MZB", lito3="MZB_EQ"))
+    db_session.flush()
+    response = client.get("/api/ensayos/verificar/perfil", params={"sondaje": "FER-01"})
+    assert response.status_code == 200
+    intervals = response.json()["intervalos"]
+    assert intervals[0]["codigo"] == "FER-01-TRX-M01"
+    assert intervals[0]["colores_litologias"] == {"mzb / MZB / MZB_EQ": "#FAE6CE", "LMT / GSK / LMT_M": "#BBDD55"}
+    assert [interval["colores_litologias"] for interval in intervals[1:]] == [
+        {"SHL / HFL / SHL_MA": "#0080FF"}, {"SHL / HFL / -": "#757171"},
+        {"MBX / MBX / MBX": "#FFDD99"}, {"MZM / EPG / —": "#6600FF"}, {}, {},
+    ]
+    for idd in (9, 10):
+        interval = client.get("/api/ensayos/verificar/perfil", params={"sondaje": f"TEST-{idd}"}).json()["intervalos"][0]
+        assert interval["litologias"] == ["MZB / MZB / MZB_EQ"]
+        assert interval["colores_litologias"] == {}
+
+
+def test_profile_shares_the_chalco_palette_with_charcas(client, db_session):
+    cases = [
+        (("LMT", "LMT", "LMT_C"), "#A6A6A6"),
+        (("LMT", "LMT", "lmt_mg"), "#BBFFFF"),
+        (("LMT", "GSK", "LMT_S"), "#BBDD55"),
+        (("LMT", "GSK", "LMT_C"), None),
+        (("LMT", "PSK", "LMT_M"), None),
+        (("DI", "EPG", "DIO_1"), "#7030A0"),
+        (("DI", "EPG", "NR"), None),
+        (("MZQ", "MZQ", "MZQ_1B"), "#DDF5D8"),
+        (("MZQ", "MZQ", "MZQ_3B"), "#DAFF00"),
+        (("SND", "QZT", "-"), "#F0FAC9"),
+        (("HBX / LMT", "HBX", "HBX_CM"), "#FFDD99"),
+        (("LMT", "HBX", "HBX_CM"), "#FFDD99"),
+        (("SHL", "HBX", "HBX_CM"), None),
+    ]
+    for offset, project in enumerate(("Chalco", " Charcas ", "CHABB")):
+        hole = f"TEST-{offset}"
+        db_session.add_all([
+            RegistroMaestro(
+                idd=offset * len(cases) + index + 1, sondaje=hole, codigo_muestra=f"{hole}-CD-M{index:02}",
+                tipo_ensayo="CD", proyecto=project, desde=index, hasta=index + 0.5,
+                lito1=levels[0], lito2=levels[1], lito3=levels[2],
+            )
+            for index, (levels, _) in enumerate(cases)
+        ])
+        db_session.flush()
+
+        response = client.get("/api/ensayos/verificar/perfil", params={"sondaje": hole})
+        assert response.status_code == 200
+        intervals = response.json()["intervalos"]
+        assert [item["colores_litologias"] for item in intervals] == [
+            {" / ".join(levels): color} if color else {} for levels, color in cases
+        ]
 
 
 def test_profile_uses_the_full_borehole_with_no_table_pagination(client, db_session):
