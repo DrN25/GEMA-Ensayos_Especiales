@@ -10,6 +10,8 @@
 {% block estilos_ensayo %}{% endblock %}
 {% include "comunes/fotos.css" %}
 {% include "comunes/firmas.css" %}
+{% if diseno_compacto | default(false) %}{% include "comunes/reporte-compacto.css" %}{% endif %}
+{% if grafico_ensayo | default(false) %}{% include "comunes/graficos.css" %}{% endif %}
 {% if mostrar_variables %}{% include "evidencias/variables.css" %}{% endif %}
   </style>
 </head>
@@ -17,13 +19,14 @@
   <article class="hoja" aria-labelledby="titulo-reporte">
     {% include "comunes/encabezado.html" %}
     <main class="contenido">
-      <h1 class="titulo-reporte" id="titulo-reporte">ENSAYO DE <span class="tipo-ensayo">{{ tipo_ensayo }}</span>{% if texto_titulo %} - <span class="texto-titulo">{{ texto_titulo }}</span>{% endif %}</h1>
+      <h1 class="titulo-reporte" id="titulo-reporte" data-report-first-page>ENSAYO DE <span class="tipo-ensayo">{{ tipo_ensayo }}</span>{% if texto_titulo %} - <span class="texto-titulo">{{ texto_titulo }}</span>{% endif %}</h1>
       {% include "comunes/datos.html" %}
       {% include "comunes/datos-muestra.html" %}
       <section class="seccion" aria-labelledby="titulo-resultados">
         {{ barra_seccion("titulo-resultados", "Resultados", "resultados") }}
         {% block resultados %}{% endblock %}
       </section>
+      {% if grafico_ensayo | default(false) %}{% include grafico_ensayo %}{% endif %}
       {% block anexos %}{% endblock %}
       {% include "comunes/fotos.html" %}
       {% include "comunes/firmas.html" %}

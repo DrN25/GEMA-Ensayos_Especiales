@@ -1,0 +1,90 @@
+{% set plot_left = 45 %}{% set plot_top = 13 %}{% set plot_width = 300 %}{% set plot_height = 240 -%}
+{% set plot_bottom = plot_top + plot_height -%}
+{% macro x(value, x_max) -%}{{ plot_left + (value / x_max) * plot_width }}{%- endmacro %}
+{% macro y(value, y_max) -%}{{ plot_bottom - (value / y_max) * plot_height }}{%- endmacro %}
+
+{% macro axes(x_ticks, y_ticks, x_label, y_label) %}
+  {% set x_max = x_ticks[-1] %}{% set y_max = y_ticks[-1] %}
+  <rect x="{{ plot_left }}" y="{{ plot_top }}" width="{{ plot_width }}" height="{{ plot_height }}" fill="#f8fafc" />
+  {% for tick in x_ticks %}
+  {% set tx = x(tick, x_max) %}
+  <path d="M {{ tx }} {{ plot_top }} V {{ plot_bottom }}" stroke="#cbd5e1" stroke-dasharray="3 4" />
+  <text x="{{ tx }}" y="269" text-anchor="middle" font-size="10" fill="#40536a">{{ '%.3g' | format(tick) }}</text>
+  {% endfor %}
+  {% for tick in y_ticks %}
+  {% set ty = y(tick, y_max) | float %}
+  <path d="M {{ plot_left }} {{ ty }} H {{ plot_left + plot_width }}" stroke="#cbd5e1" stroke-dasharray="3 4" />
+  <text x="{{ plot_left - 6 }}" y="{{ ty + 3.5 }}" text-anchor="end" font-size="10" fill="#40536a">{{ '%.3g' | format(tick) }}</text>
+  {% endfor %}
+  <rect x="{{ plot_left }}" y="{{ plot_top }}" width="{{ plot_width }}" height="{{ plot_height }}" fill="none" stroke="#52667d" />
+  <g fill="#243a52" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="195" y="288">{{ x_label }}</text>
+    <text x="10" y="133" transform="rotate(-90 10 133)">{{ y_label }}</text>
+  </g>
+{% endmacro %}
+
+{% set charts = graficos_triaxial %}
+{% if charts.points %}
+<section class="seccion graficos-reporte" data-report-charts aria-label="Envolventes y círculos de Mohr">
+  <h2>Envolventes y círculos de Mohr</h2>
+  <div class="graficos-triaxial">
+    <figure>
+      <h3>Círculos de Mohr y envolvente Mohr-Coulomb</h3>
+      {% set x_max = charts.mohr_x_ticks[-1] %}{% set y_max = charts.mohr_y_ticks[-1] %}
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 366 293" role="img"
+        aria-label="Semicírculos de esfuerzos principales y envolvente Mohr-Coulomb">
+        {{ axes(charts.mohr_x_ticks, charts.mohr_y_ticks, 'Esfuerzo normal σₙ (MPa)', 'Esfuerzo cortante τ (MPa)') }}
+        {% for point in charts.points %}
+        {% set radius = plot_width * (point.radius / x_max) %}
+        <path class="triaxial-circulo" d="M {{ x(point.sigma3, x_max) }} {{ plot_bottom }} A {{ radius }} {{ radius }} 0 0 1 {{ x(point.sigma1, x_max) }} {{ plot_bottom }}"
+          fill="{{ point.color }}" fill-opacity=".055" stroke="{{ point.color }}" stroke-width="2" />
+        <text x="{{ x(point.center, x_max) }}" y="{{ (y(point.radius, y_max) | float) - 5 }}" text-anchor="middle"
+          fill="{{ point.color }}" font-size="10" font-weight="700">{{ point.label }}</text>
+        {% endfor %}
+        {% if charts.fit %}
+        <line class="triaxial-ajuste" x1="{{ plot_left }}" y1="{{ y(charts.fit.cohesion, y_max) }}"
+          x2="{{ x(charts.fit.mohr_end[0], x_max) }}" y2="{{ y(charts.fit.mohr_end[1], y_max) }}"
+          stroke="#be185d" stroke-width="2" stroke-dasharray="6 4" />
+        {% endif %}
+      </svg>
+      {% if charts.fit %}
+      <figcaption><span class="referencia-mohr">Envolvente</span> · c = {{ '%.3g' | format(charts.fit.cohesion) }} MPa
+        · φ = {{ '%.2f' | format(charts.fit.friction) }}°</figcaption>
+      {% endif %}
+    </figure>
+    <figure>
+      <h3>Envolvente en el plano σ1–σ3</h3>
+      {% set x_max = charts.sigma3_ticks[-1] %}{% set y_max = charts.sigma1_ticks[-1] %}
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 366 293" role="img"
+        aria-label="Pares de esfuerzos principales σ₃ y σ₁ y ajuste lineal Mohr-Coulomb">
+        {{ axes(charts.sigma3_ticks, charts.sigma1_ticks, 'Esfuerzo de confinamiento σ₃ (MPa)', 'Esfuerzo principal mayor σ₁ (MPa)') }}
+        {% if charts.fit %}
+        <line class="triaxial-ajuste" x1="{{ plot_left }}" y1="{{ y(charts.fit.intercept, y_max) }}"
+          x2="{{ x(charts.fit.sigma_end[0], x_max) }}" y2="{{ y(charts.fit.sigma_end[1], y_max) }}"
+          stroke="#047857" stroke-width="2.2" />
+        {% endif %}
+        {% for point in charts.points %}
+        {% set point_x = x(point.sigma3, x_max) %}{% set point_y = y(point.sigma1, y_max) | float %}
+        <circle class="triaxial-punto" cx="{{ point_x }}" cy="{{ point_y }}" r="4.3"
+          fill="{{ point.color }}" stroke="#fff" stroke-width="1" />
+        <text x="{{ point_x }}" y="{{ point_y - 7 }}" text-anchor="middle"
+          fill="{{ point.color }}" font-size="10" font-weight="700">{{ point.label }}</text>
+        {% endfor %}
+      </svg>
+      {% if charts.fit %}
+      <figcaption><span class="referencia-sigma">Ajuste lineal</span> · σ₁ = {{ '%.3g' | format(charts.fit.slope) }} σ₃ + {{ '%.3g' | format(charts.fit.intercept) }}
+        {% if charts.fit.r2 is not none %}· R² = {{ '%.3f' | format(charts.fit.r2) }}{% endif %}</figcaption>
+      {% endif %}
+    </figure>
+  </div>
+  {% if not charts.fit %}
+  <p class="nota-graficos">Sin envolvente ajustada. Se necesitan al menos tres pares válidos, distintos niveles de confinamiento y un ajuste físicamente válido.</p>
+  {% endif %}
+  {% if charts.omitted %}
+  <p class="nota-graficos">Filas omitidas en los gráficos por esfuerzos incompletos o inválidos: {{ charts.omitted }}.</p>
+  {% endif %}
+</section>
+{% else %}
+<p class="nota-graficos" data-report-first-page>Gráficos no disponibles por falta de pares válidos de σ₃ y σ₁.</p>
+{% endif %}
+

@@ -11,11 +11,12 @@ interface ProfileData {
   intervalos: AssayInterval[];
 }
 
-const plotWidth = 526;
+const plotWidth = 610;
 const axisX = 70;
 const columnX = 95;
 const columnWidth = 98;
 const labelX = 248;
+const labelTextX = labelX + 9;
 const depthFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 6 });
 
 function paletteFor(kind: string | null) {
@@ -148,7 +149,7 @@ function DepthDiagram({ intervals, maxDepth, range, onZoom, selectedAssay, onSel
     <>
       <div className="overflow-x-auto overscroll-x-contain focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500"
         role="region" aria-label="Perfil de profundidad" tabIndex={0}>
-        <svg className="mx-auto block h-[clamp(19.5rem,58.5svh,31.5rem)] w-full min-w-[25rem] max-w-[42rem]"
+        <svg className="mx-auto block h-[clamp(19.5rem,58.5svh,31.5rem)] w-full min-w-[29rem] max-w-[46rem]"
           viewBox={'0 0 ' + plotWidth + ' ' + (plotBottom + 18)} role="group"
           aria-label="Intervalos de ensayo por profundidad" aria-describedby={id + '-desc'}>
           <desc id={id + '-desc'}>
@@ -223,14 +224,18 @@ function DepthDiagram({ intervals, maxDepth, range, onZoom, selectedAssay, onSel
               const selected = isSameAssay(selectedAssay, interval);
               const guide = labelY === null ? undefined : 'M ' + columnRight + ',' + middleY
                 + ' H 218 L 236,' + labelY + ' H ' + (labelX - 6);
-              const lithology = interval.litologias.join(' · ') || 'Sin litología registrada';
+              const lithology = interval.litologias.join(' · ');
+              const codeLabel = fitLabel(interval.codigo, 33);
+              // Reserve space for the separator and the full visible code before shortening the lithology.
+              const lithologyLimit = Math.floor((plotWidth - labelTextX - 25 - codeLabel.length * 8) / 7);
               return (
                 <g key={JSON.stringify([interval.codigo, interval.tipo_clave, interval.desde, interval.hasta])}
                   role="button" tabIndex={0} aria-pressed={selected} className="assay-profile-mark"
                   data-active={exposed} data-muted={hasVisibleSelection && !selected}
                   aria-describedby={exposed ? tooltipId : undefined}
                   aria-label={interval.codigo + ' · ' + (interval.tipo_clave ?? 'Sin tipo') + ' · Desde '
-                    + formatDepth(interval.desde) + ' hasta ' + formatDepth(interval.hasta) + ' · ' + lithology}
+                    + formatDepth(interval.desde) + ' hasta ' + formatDepth(interval.hasta) + ' · '
+                    + (lithology || 'Sin litología registrada')}
                   onClick={() => onSelectAssay(interval)}
                   onKeyDown={event => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -252,9 +257,13 @@ function DepthDiagram({ intervals, maxDepth, range, onZoom, selectedAssay, onSel
                       <path d={guide} fill="none" className="assay-profile-guide stroke-slate-500" />
                       <rect x={labelX - 5} y={labelY - 8} width={plotWidth - labelX} height={16} fill="transparent" />
                       <circle cx={labelX} cy={labelY} r={2.8} className={fill} />
-                      <text x={labelX + 9} y={labelY} dominantBaseline="central"
-                        className="assay-profile-code fill-slate-100 font-mono text-[13px] font-semibold">
-                        {fitLabel(interval.codigo, 33)}
+                      <text x={labelTextX} y={labelY} dominantBaseline="central" className="font-mono">
+                        <tspan className="assay-profile-code fill-slate-100 text-[13px] font-semibold">{codeLabel}</tspan>
+                        {lithology && (
+                          <tspan dx={7} className="assay-profile-lithology fill-slate-500 text-[11px] font-medium dark:fill-slate-400">
+                            {'· ' + fitLabel(lithology, lithologyLimit)}
+                          </tspan>
+                        )}
                       </text>
                     </>
                   )}

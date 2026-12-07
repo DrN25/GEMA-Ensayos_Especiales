@@ -59,9 +59,13 @@ export function previewPhotoDimensions(photos: ReportPhotos) {
   }));
 }
 
-export async function uploadReportPhoto(photo: ReportPhoto, position: PhotoPosition, code: string, requestId: string, request: Request): Promise<string> {
+export async function uploadReportPhoto(photo: ReportPhoto, position: PhotoPosition, code: string, requestId: string,
+  request: Request, scope?: { sondaje?: string; tipo_clave?: string },
+): Promise<string> {
   if (photo.id && photo.uploadRequest === requestId) return photo.id;
   const params = new URLSearchParams({ codigo_muestra: code, posicion: position, solicitud_id: requestId });
+  if (scope?.sondaje) params.set('sondaje', scope.sondaje);
+  if (scope?.tipo_clave) params.set('tipo_clave', scope.tipo_clave);
   // Only called by Guardar reporte. Google credentials never reach the browser.
   const result = await request('/imagenes/cargas?' + params, {
     method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: photo.blob,

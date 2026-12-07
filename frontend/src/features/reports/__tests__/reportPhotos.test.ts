@@ -77,8 +77,11 @@ describe('Photographs for UCS reports', () => {
     const cached = { ...photo, id: 'image-1', uploadRequest: 'request-1' };
     expect(await uploadReportPhoto(cached, 'antes', 'DH-UCS-M01', 'request-1', request)).toBe('image-1');
     expect(request).not.toHaveBeenCalled();
-    await uploadReportPhoto(cached, 'antes', 'DH-UCS-M01', 'request-2', request);
-    expect(request).toHaveBeenCalledOnce();
+    await uploadReportPhoto(cached, 'antes', 'DH-TX-M07', 'request-2', request, { sondaje: 'DH', tipo_clave: 'TX' });
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      '/imagenes/cargas?codigo_muestra=DH-TX-M07&posicion=antes&solicitud_id=request-2&sondaje=DH&tipo_clave=TX',
+      { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: photo.blob },
+    );
   });
 
   it('keeps upload errors retryable and builds preview metadata without sending bytes', async () => {
