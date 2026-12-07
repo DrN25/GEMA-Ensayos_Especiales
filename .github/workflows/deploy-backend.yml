@@ -24,9 +24,10 @@ jobs:
       - name: Conectar a AlphaVPS y actualizar Ensayos Especiales Backend
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.VPS_HOST || '165.140.241.21' }}
-          username: ${{ secrets.VPS_USER || 'root' }}
-          key: ${{ secrets.VPS_SSH_KEY }}
+          host: ${{ secrets.VPS_HOST || secrets.DO_HOST || '165.140.241.21' }}
+          username: ${{ secrets.VPS_USER || secrets.DO_USER || 'root' }}
+          key: ${{ secrets.VPS_SSH_KEY || secrets.DO_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD || secrets.DO_PASSWORD }}
           script_stop: true
           script: |
             set -euo pipefail
