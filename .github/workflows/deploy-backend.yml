@@ -1,0 +1,69 @@
+name: Deploy Ensayos Especiales Backend to AlphaVPS
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'backend/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-especiales-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conectar a AlphaVPS y actualizar Ensayos Especiales Backend
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST || '165.140.241.21' }}
+          username: ${{ secrets.VPS_USER || 'root' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            exec 9>/tmp/gema-deploy.lock
+            flock -w 300 9
+
+            echo "--> Desplegando GEMA Ensayos Especiales en AlphaVPS..."
+            cd /var/www/GEMA-Ensayos_Especiales
+            df -h /
+            mkdir -p backend/uploads backend/.secrets
+            if [ -f docker-compose.yml ] && ! git ls-files --error-unmatch docker-compose.yml >/dev/null 2>&1; then
+              rm -f docker-compose.yml
+            fi
+            git fetch --depth 1 origin master
+            git reset --hard origin/master
+
+            docker compose build backend
+            if ! docker compose up -d backend; then
+              echo "ERROR al levantar gema-especiales-backend:"
+              docker compose ps -a
+              docker compose logs --tail=60 backend || true
+              exit 1
+            fi
+
+            docker image prune -f >/dev/null 2>&1 || true
+            docker builder prune -f --keep-storage=4GB >/dev/null 2>&1 || true
+
+            for i in $(seq 1 15); do
+              if curl -sf http://127.0.0.1:8002/api/health; then
+                echo ""
+                docker compose ps
+                exit 0
+              fi
+              sleep 2
+            done
+
+            echo "ERROR: Ensayos Especiales backend no respondió en http://127.0.0.1:8002/api/health"
+            docker compose ps -a
+            docker compose logs --tail=60 backend || true
+            exit 1

@@ -1,0 +1,34 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: gema-especiales-backend
+    env_file:
+      - ./backend/.env
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      MALLOC_ARENA_MAX: "2"
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/.secrets:/etc/secrets:ro
+    networks:
+      - default
+      - gema_proxy
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    mem_reservation: 256m
+    mem_limit: 1536m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  gema_proxy:
+    external: true

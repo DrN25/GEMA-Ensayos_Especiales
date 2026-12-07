@@ -1,5 +1,9 @@
 FROM python:3.11-slim-bookworm
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2
+
 # Instalar dependencias del sistema y Microsoft ODBC Driver 17 para SQL Server
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -22,5 +26,5 @@ COPY . .
 ENV ESPECIALES_TEST_ACCESS=1
 EXPOSE 8002
 
-CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8002}
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8002} --proxy-headers --forwarded-allow-ips="*"
 
