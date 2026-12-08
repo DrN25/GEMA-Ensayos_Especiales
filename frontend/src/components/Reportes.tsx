@@ -4,13 +4,13 @@ import { authFilledInputClass, authPrimaryClass } from '../auth/AuthFields';
 import ReportAssayPicker from '../features/reports/ReportAssayPicker';
 import type { ReportAssayMatch } from '../features/reports/ReportAssayPicker';
 import ReportEmissionForm from '../features/reports/ReportEmissionForm';
-import { reportError, reportSecondaryClass as secondary, useReportApi } from '../features/reports/reportApi';
+import { formatReportDate, reportError, reportSecondaryClass as secondary, useReportApi } from '../features/reports/reportApi';
 import type { ReportDocument } from '../features/reports/reportApi';
 
-const historyColumns = ['Informe', 'Código de muestra', 'Tipo de ensayo', 'Sondaje', 'Fecha de emisión', 'Emitido por', 'PDF'];
+const historyColumns = ['Código de Reporte', 'Código de muestra', 'Tipo de ensayo', 'Sondaje', 'Fecha de Reporte', 'Emitido por', 'PDF'];
 
-type HistoryItem = Pick<ReportDocument, 'id_reporte' | 'codigo_muestra' | 'numero_informe'> & {
-  fecha_emision: string; usuario_emisor: string; tipo_ensayo: string | null; sondaje: string | null;
+type HistoryItem = Pick<ReportDocument, 'id_reporte' | 'codigo_muestra' | 'codigo_reporte' | 'fecha_reporte'> & {
+  usuario_emisor: string; tipo_ensayo: string | null; sondaje: string | null;
 };
 type ReportHistory = { items: HistoryItem[]; hay_mas: boolean };
 
@@ -86,7 +86,7 @@ export default function Reportes() {
       {tab === 'history' && (
         <div className="space-y-3 rounded-xl border border-navy-800 bg-navy-950 p-4">
           <form onSubmit={event => { event.preventDefault(); setHistoryPage(1); setHistoryFilter(historyInput.trim()); }} className="flex flex-wrap gap-2">
-            <input aria-label="Filtrar historial" placeholder="Informe o código de muestra" maxLength={150} value={historyInput}
+            <input aria-label="Filtrar historial" placeholder="Código de reporte o de muestra" maxLength={150} value={historyInput}
               onChange={event => setHistoryInput(event.target.value)} className={authFilledInputClass + ' sm:max-w-md'} />
             <button type="submit" disabled={busy} className={secondary}><Search size={16} aria-hidden="true" /> Buscar</button>
           </form>
@@ -101,10 +101,10 @@ export default function Reportes() {
                   <tbody className="divide-y divide-navy-800">
                     {history.items.map(item => (
                       <tr key={item.id_reporte}>
-                        <td className="px-3 py-2 font-semibold">{item.numero_informe}</td><td className="px-3 py-2">{item.codigo_muestra}</td>
+                        <td className="px-3 py-2 font-semibold">{item.codigo_reporte}</td><td className="px-3 py-2">{item.codigo_muestra}</td>
                         <td className="px-3 py-2">{item.tipo_ensayo || '—'}</td>
                         <td className="px-3 py-2">{item.sondaje || '—'}</td>
-                        <td className="px-3 py-2">{item.fecha_emision.split('-').reverse().join('/')}</td><td className="px-3 py-2">{item.usuario_emisor}</td>
+                        <td className="px-3 py-2">{formatReportDate(item.fecha_reporte)}</td><td className="px-3 py-2">{item.usuario_emisor}</td>
                         <td className="px-3 py-2"><button type="button" disabled={busy} onClick={() => void download(item.id_reporte)} className={secondary}><Download size={15} aria-hidden="true" /> Descargar</button></td>
                       </tr>
                     ))}

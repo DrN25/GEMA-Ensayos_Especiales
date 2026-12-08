@@ -4,13 +4,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ensayo de {{ tipo_ensayo }}{% if texto_titulo %} - {{ texto_titulo }}{% endif %} | Plantilla A4</title>
+  <title>Ensayo de {{ tipo_ensayo }} | Plantilla A4</title>
   <style>
 {% include "comunes/reporte-a4.css" %}
 {% block estilos_ensayo %}{% endblock %}
 {% include "comunes/fotos.css" %}
 {% include "comunes/firmas.css" %}
-{% if diseno_compacto | default(false) %}{% include "comunes/reporte-compacto.css" %}{% endif %}
+{% include "comunes/reporte-compacto.css" %}
 {% if grafico_ensayo | default(false) %}{% include "comunes/graficos.css" %}{% endif %}
 {% if mostrar_variables %}{% include "evidencias/variables.css" %}{% endif %}
   </style>
@@ -19,7 +19,7 @@
   <article class="hoja" aria-labelledby="titulo-reporte">
     {% include "comunes/encabezado.html" %}
     <main class="contenido">
-      <h1 class="titulo-reporte" id="titulo-reporte" data-report-first-page>ENSAYO DE <span class="tipo-ensayo">{{ tipo_ensayo }}</span>{% if texto_titulo %} - <span class="texto-titulo">{{ texto_titulo }}</span>{% endif %}</h1>
+      <h1 class="titulo-reporte" id="titulo-reporte" data-report-first-page>ENSAYO DE <span class="tipo-ensayo">{{ tipo_ensayo }}</span></h1>
       {% include "comunes/datos.html" %}
       {% include "comunes/datos-muestra.html" %}
       <section class="seccion" aria-labelledby="titulo-resultados">

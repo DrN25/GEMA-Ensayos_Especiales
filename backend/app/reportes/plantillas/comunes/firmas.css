@@ -23,5 +23,3 @@
   border-bottom: .24mm solid var(--borde);
 }
 .firmas-comunes .firma-datos { margin: 1.5mm 0 0; }
-.firmas-comunes .firma-datos span { display: block; overflow-wrap: anywhere; }
-.firmas-comunes .firma-nombre { font-weight: 700; }

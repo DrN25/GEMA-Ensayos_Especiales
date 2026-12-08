@@ -12,10 +12,15 @@ export interface ReportAssaySelection {
 export type ReportDocument = {
   id_reporte: number;
   codigo_muestra: string;
-  numero_informe: string;
+  codigo_reporte: string;
+  fecha_reporte: string;
   html: string;
   sigla_ensayo: string;
 };
+
+export function formatReportDate(iso: string) {
+  return iso.split('-').reverse().join('/');
+}
 
 export function reportSelectionParams({ codigo_muestra, sondaje, tipo_clave }: ReportAssaySelection) {
   const params = new URLSearchParams({ codigo_muestra });
@@ -46,7 +51,7 @@ export function useReportApi() {
 
   async function download(id: number) {
     const result = await request<ReportDocument>('/' + id);
-    await downloadReport(await embedReportPhotos(result.html, loadPhoto), result.id_reporte, result.codigo_muestra, result.sigla_ensayo);
+    await downloadReport(await embedReportPhotos(result.html, loadPhoto), result.codigo_reporte, result.codigo_muestra, result.sigla_ensayo);
   }
 
   return { request, loadPhoto, download };

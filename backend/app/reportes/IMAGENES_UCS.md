@@ -15,11 +15,11 @@ firmas comunes. Sin fotografías no se muestran marcos ni rótulos.
 La selección de carpeta depende de **tipo_ensayo**, nunca de las letras del código:
 Constantes elásticas puede tener UCS en codigo_muestra y sigue usando su carpeta
 propia. Cada reporte conserva su plantilla, versión y columnas de resultados.
-Las firmas ahora utilizan texto de 7 pt, interlineado 1.15 y nombres sin altura
-mínima artificial, para reducir el espacio entre el nombre y el cargo.
+Las firmas usan texto de 7 pt con los rótulos fijos «Ejecutor del Ensayo» y
+«Supervisor de Laboratorio».
 
-Esta ampliación no agrega tablas ni columnas. Reutiliza las migraciones 002, 003 y
-004 ya aplicadas y la autorización OAuth existente, sin cambiar .env ni credenciales.
+Las fotos usan las tablas de las migraciones 002 y 003. El formato de emisión
+actual requiere también la migración 006 y reutiliza la autorización OAuth de Drive.
 No se han ejecutado operaciones contra SQL Server, Drive ni R2 durante el desarrollo.
 
 ## Comportamiento

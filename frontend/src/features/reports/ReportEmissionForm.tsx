@@ -1,50 +1,51 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Box, ClipboardList, Download, Eye, FilePlus, Save } from 'lucide-react';
-import { authFilledInputClass, authPrimaryClass } from '../../auth/AuthFields';
+import { authPrimaryClass } from '../../auth/AuthFields';
 import { createReportPreview, downloadReport } from './downloadReport';
 import ReportPhotos from './ReportPhotoFields';
 import { embedReportPhotos, uploadReportPhoto, photoPairError, previewPhotoDimensions, type ReportPhotos as Photos, type PhotoPosition } from './reportPhotos';
-import { reportError, reportSecondaryClass as secondary, reportSelectionParams, useReportApi } from './reportApi';
+import { formatReportDate, reportError, reportSecondaryClass as secondary, reportSelectionParams, useReportApi } from './reportApi';
 import type { ReportAssaySelection, ReportDocument } from './reportApi';
 
 
 const sections = [
   {
-    title: 'Datos', source: 'datos', icon: ClipboardList,
-    reference: [
-      { key: 'proyecto', label: 'Proyecto' },
-      { key: 'sector', label: 'Sector' },
-      { key: 'coordenadas', label: 'Coordenadas' },
-    ],
-    fields: [
-      { key: 'numero_informe', label: 'Informe N.º', max: 100, required: true },
-      { key: 'fecha_emision', label: 'Fecha de emisión', type: 'date', required: true },
-      { key: 'texto_titulo', label: 'Texto del título', max: 150, example: 'Ej. ASTM D2938' },
-      { key: 'ejecutor', label: 'Ejecutor', max: 150, example: 'Ej. Ana Pérez' },
-      { key: 'supervisor', label: 'Supervisor', max: 150, example: 'Ej. Carlos García' },
-      { key: 'ubicacion', label: 'Ubicación', max: 200 },
+    title: 'Datos de Registro', source: 'datos', icon: ClipboardList, grid: 'sm:grid-cols-2',
+    columns: [
+      [
+        { key: 'laboratorio', label: 'Laboratorio Ejecutor' },
+        { key: 'proyecto', label: 'Proyecto' },
+        { key: 'campana', label: 'Campaña de perforación' },
+      ],
+      [
+        { key: 'fecha_reporte', label: 'Fecha de Reporte' },
+        { key: 'codigo_reporte', label: 'Código de Reporte' },
+      ],
     ],
   },
   {
-    title: 'Datos de muestra', source: 'muestra', icon: Box,
-    reference: [
-      { key: 'codigo', label: 'Código de muestra' },
-      { key: 'sondaje', label: 'Sondaje' },
-      { key: 'litologia', label: 'Litología' },
-      { key: 'observaciones', label: 'Observaciones' },
-    ],
-    fields: [
-      { key: 'material', label: 'Material', max: 150 },
-      { key: 'presentacion', label: 'Presentación', max: 150 },
-      { key: 'muestreado', label: 'Muestreado', max: 150 },
-      { key: 'profundidad', label: 'Profundidad', max: 100 },
+    title: 'Datos de la Muestra', source: 'muestra', icon: Box, grid: 'sm:grid-cols-2 lg:grid-cols-3',
+    columns: [
+      [
+        { key: 'codigo', label: 'Código' },
+        { key: 'sondaje', label: 'Sondaje' },
+        { key: 'observaciones', label: 'Observaciones' },
+        { key: 'fecha_ensayo', label: 'Fecha de Ejecución del Ensayo' },
+      ],
+      [
+        { key: 'coordenadas', label: 'Coordenadas' },
+        { key: 'sector', label: 'Sector' },
+      ],
+      [
+        { key: 'litologia', label: 'Litología' },
+        { key: 'profundidad', label: 'Profundidad' },
+        { key: 'longitud_muestra', label: 'Longitud de muestra' },
+      ],
     ],
   },
 ] as const;
 
-type Field = typeof sections[number]['fields'][number]['key'];
-type EmissionFields = Record<Field, string>;
 type Sample = {
   muestra: Record<string, string>;
   datos: Record<string, string>;
@@ -52,13 +53,6 @@ type Sample = {
   corridas: number;
   fotografias_habilitadas?: boolean;
 };
-
-function emptyEmission(): EmissionFields {
-  return {
-    numero_informe: '', fecha_emision: new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date()),
-    texto_titulo: '', ejecutor: '', supervisor: '', ubicacion: '', material: '', presentacion: '', muestreado: '', profundidad: '',
-  };
-}
 
 export default function ReportEmissionForm({ selection, onPendingChange }: {
   selection: ReportAssaySelection;
@@ -69,7 +63,6 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
   const [attempt, setAttempt] = useState(0);
   const [sample, setSample] = useState<Sample | null>(null);
   const [sampleError, setSampleError] = useState('');
-  const [emission, setEmission] = useState(emptyEmission);
   const [html, setHtml] = useState('');
   const [saved, setSaved] = useState<ReportDocument | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,7 +90,7 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
     pendingKey.current = null;
     setSample(null);
     setSampleError('');
-    setEmission(emptyEmission());
+
     setSaved(null);
     setHtml('');
     setPhotos({});
@@ -126,10 +119,7 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
     if (!sample || photoProcessing || saved && !isPreview) return;
     const pairError = photoPairError(photos);
     if (pairError) { setError(pairError); return; }
-    if (!emission.numero_informe.trim()) {
-      setError('Ingresa el número de informe.');
-      return;
-    }
+
     void run(async () => {
       const ids: Partial<Record<PhotoPosition, string>> = {};
       if (!isPreview) {
@@ -143,10 +133,9 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
           }
         }
       }
-      const common = { ...emission, ...selection };
       const payload = isPreview
-        ? { ...common, fotografias_locales: previewPhotoDimensions(photos) }
-        : { ...common, imagenes: ids, solicitud_id: pendingKey.current };
+        ? { ...selection, fotografias_locales: previewPhotoDimensions(photos) }
+        : { ...selection, imagenes: ids, solicitud_id: pendingKey.current };
       const result = await request<ReportDocument>(isPreview ? '/vista-previa' : '', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -158,7 +147,7 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
       }
       const prepared = await embedReportPhotos(result.html, loadPhoto, photos);
       setHtml(await createReportPreview(prepared));
-      if (!isPreview) await downloadReport(prepared, result.id_reporte, result.codigo_muestra, result.sigla_ensayo);
+      if (!isPreview) await downloadReport(prepared, result.codigo_reporte, result.codigo_muestra, result.sigla_ensayo);
     });
   }
 
@@ -183,37 +172,29 @@ export default function ReportEmissionForm({ selection, onPendingChange }: {
             {sample.tipo_ensayo} · {sample.corridas} {sample.corridas === 1 ? 'fila' : 'filas'}
           </p>
         </div>
-        {sections.map(({ title, source, icon: Icon, reference, fields }) => (
-          <fieldset key={source} disabled={busy || Boolean(saved)}
-            className="min-w-0 space-y-3 rounded-xl border border-navy-800 px-4 pb-4 pt-2">
-            <legend className="px-2">
-              <span className="flex items-center gap-2 text-sm font-bold">
-                <Icon size={17} aria-hidden="true" className="text-sky-600 dark:text-sky-400" /> {title}
-              </span>
-            </legend>
-            <dl className="grid gap-3 rounded-lg bg-navy-900 p-3 sm:grid-cols-2 xl:grid-cols-3">
-              {reference.map(({ key, label }) => (
-                <div key={key} className="min-w-0">
-                  <dt className="text-xs font-semibold text-slate-400">{label}</dt>
-                  <dd className="whitespace-pre-line break-words text-sm">{sample[source][key] || '—'}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {fields.map(field => (
-                <label key={field.key} className="grid min-w-0 gap-1 text-sm font-semibold">
-                  {field.label}{'required' in field ? ' *' : ''}
-                  <input type={'type' in field ? field.type : 'text'} required={'required' in field} maxLength={'max' in field ? field.max : undefined}
-                    placeholder={'example' in field ? field.example : undefined} className={authFilledInputClass} value={emission[field.key]}
-                    onChange={event => {
-                      pendingKey.current = null;
-                      setHtml('');
-                      setEmission(current => ({ ...current, [field.key]: event.target.value }));
-                    }} />
-                </label>
+        {sections.map(({ title, source, icon: Icon, columns, grid }) => (
+          <section key={source} aria-label={title} className="min-w-0 space-y-3 rounded-xl border border-navy-800 p-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold">
+              <Icon size={17} aria-hidden="true" className="text-sky-600 dark:text-sky-400" /> {title}
+            </h3>
+            <div className={'grid gap-2 ' + grid}>
+              {columns.map(column => (
+                <dl key={column[0].key} className="min-w-0 space-y-2.5 rounded-lg bg-navy-900 p-3">
+                  {column.map(({ key, label }) => {
+                    const value = key === 'codigo_reporte' ? saved?.codigo_reporte || 'Se asigna al guardar'
+                      : key === 'fecha_reporte' && saved ? formatReportDate(saved.fecha_reporte)
+                      : sample[source][key] || '—';
+                    return (
+                      <div key={key}>
+                        <dt className="text-xs font-semibold text-slate-400">{label}</dt>
+                        <dd className="whitespace-pre-line break-words text-sm">{value}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
               ))}
             </div>
-          </fieldset>
+          </section>
         ))}
         {sample.fotografias_habilitadas && <ReportPhotos photos={photos} disabled={busy || Boolean(saved)} onProcessing={setPhotoProcessing}
           onChange={next => { setPhotos(next); setHtml(''); pendingKey.current = null; }} />}

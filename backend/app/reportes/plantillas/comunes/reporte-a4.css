@@ -29,12 +29,9 @@ body { margin: 0; }
 
 .encabezado {
   position: relative;
-  display: grid;
-  align-content: center;
-  min-height: 29mm;
+  min-height: 25mm;
   overflow: hidden;
   isolation: isolate;
-  padding: 5mm 49mm 6mm 72.5mm;
 }
 
 .encabezado::before,
@@ -87,16 +84,6 @@ body { margin: 0; }
   clip-path: polygon(0 72%, 81% 64%, 91% 21%, 100% 12%, 100% 100%, 67% 95%, 25% 86%, 0 83%);
 }
 
-.nombre-proyecto {
-  margin: 0;
-  padding: .65mm 0 .65mm 6mm;
-  border-left: .65mm solid var(--naranja);
-  color: var(--azul-oscuro);
-  font-size: 21pt;
-  font-weight: 700;
-  line-height: 1.13;
-  text-transform: uppercase;
-}
 
 .contenido { padding: 4.8mm 7mm 0; }
 
@@ -112,7 +99,7 @@ body { margin: 0; }
   line-height: 1.16;
   overflow-wrap: anywhere;
 }
-.titulo-reporte .texto-titulo { text-transform: none; }
+
 
 .seccion + .seccion { margin-top: 4.1mm; }
 
@@ -208,8 +195,8 @@ body { margin: 0; }
   padding: 2.2mm 2.2mm 0;
   column-gap: 5mm;
 }
-.datos-generales { grid-template-columns: 2fr 1fr; }
-.datos-muestra { grid-template-columns: 1.04fr 1.1fr .87fr; }
+.datos-generales { grid-template-columns: 1fr 1fr; }
+.datos-muestra { grid-template-columns: 1.22fr .85fr 1.08fr; }
 .grupo-datos { margin: 0; min-width: 0; }
 .campo {
   display: grid;
@@ -222,9 +209,11 @@ body { margin: 0; }
 .campo dt::after { content: ":"; position: absolute; top: 0; right: 0; }
 .campo dd { margin: 0; padding-left: 3mm; overflow-wrap: anywhere; }
 .campo .coordenadas { white-space: pre-line; }
-.datos-generales .grupo-datos:last-child { --ancho-etiqueta: 31mm; }
-.datos-muestra .grupo-datos:nth-child(2) { --ancho-etiqueta: 25mm; }
-.datos-muestra .grupo-datos:nth-child(3) { --ancho-etiqueta: 21mm; }
+.datos-generales .grupo-datos { --ancho-etiqueta: 37mm; }
+.datos-muestra .grupo-datos:first-child { --ancho-etiqueta: 31mm; }
+.datos-muestra .grupo-datos:nth-child(2) { --ancho-etiqueta: 22mm; }
+.datos-muestra .grupo-datos:nth-child(3) { --ancho-etiqueta: 29mm; }
+.datos-muestra .campo-codigo { --ancho-etiqueta: 23mm; }
 
 .tabla-resultados {
   width: calc(100% - 1.2mm);

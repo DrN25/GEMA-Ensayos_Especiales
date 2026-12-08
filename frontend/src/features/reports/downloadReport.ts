@@ -143,13 +143,13 @@ export async function createReportPdf(html: string): Promise<Blob> {
   return pdf.output('blob');
 }
 
-export async function downloadReport(html: string, reportId: number, code: string, assayAbbreviation: string) {
+export async function downloadReport(html: string, reportCode: string, code: string, assayAbbreviation: string) {
   const blob = await createReportPdf(html);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   const safeCode = code.replace(/[^\p{L}\p{N}_-]/gu, '_');
   link.href = url;
-  link.download = 'Informe_' + reportId + '_' + safeCode + '_' + assayAbbreviation + '.pdf';
+  link.download = 'Informe_' + reportCode + '_' + safeCode + '_' + assayAbbreviation + '.pdf';
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

@@ -49,7 +49,10 @@ Si había cambios pendientes de la grilla guardados por una versión anterior al
 4. Una vez desplegados ambos servicios, verifica `/api/health` y prueba el inicio de sesión, el panel de cuentas, la navegación y el cierre de sesión. Los clientes externos que consuman endpoints de negocio necesitarán enviar el encabezado `Authorization: Bearer <token>`.
 
 
-## Ejecutor, Supervisor y firmas comunes en reportes
+## Migración histórica de firmas con nombres
+
+La migración 006 sustituye este formato de captura manual. Esta sección documenta
+el comportamiento de la migración 004 en instalaciones anteriores.
 
 La actualización `004_reporte_ejecutor_supervisor.sql` corresponde a los reportes
 de todos los tipos de ensayo, con o sin fotografías.
@@ -89,3 +92,24 @@ En **Control de Calidad → Revisión de Ensayos**, pulsa **Ejecutar revisión**
 La página consulta el resultado publicado. Durante una ejecución muestra el
 resultado anterior y consulta el estado del trabajo. Solo se conserva el último
 resultado completo, con sus hallazgos, pendientes y referencias de ajuste.
+
+## Reportes con datos automáticos
+
+Ejecutar [006_reporte_datos_automaticos.sql](006_reporte_datos_automaticos.sql) en
+la copia local con el backend detenido antes de iniciar el código nuevo. En
+producción, coordinar la ejecución con el despliegue del backend, después de
+respaldar las tablas de Reportes de Ensayos Especiales.
+
+La migración conserva las columnas físicas `numero_informe` y `fecha_emision`
+para el código y la fecha que asigna el backend. En la primera aplicación,
+elimina las columnas de captura manual y vacía `dbo.reporte_ensayo` y
+`dbo.reporte_ensayo_imagen`, incluidas las cargas pendientes. Toda la emisión
+anterior corresponde a pruebas. La consulta final informa la base, el cambio
+de esquema y los dos recuentos de filas eliminadas. Conserva los archivos de
+Drive, el Registro Maestro y la secuencia de identificadores. Cuando el
+esquema ya está actualizado, volver a ejecutar el script conserva los reportes
+y las imágenes registrados después de la migración.
+
+Después de arrancar la aplicación, seleccionar un ensayo desde Reportes o
+Verificar Ensayo. Revisar los datos precargados, emitir el PDF y descargarlo
+desde el historial por su código `EE-000123` o por el código de muestra.

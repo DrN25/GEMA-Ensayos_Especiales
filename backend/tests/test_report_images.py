@@ -1,6 +1,5 @@
 import hashlib
 import json
-from datetime import date
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -80,7 +79,7 @@ def uploaded(setup, position='antes', request_id=None, content=JPEG):
 def test_preview_uses_local_photos_without_storage_or_sql_writes(photo_setup, monkeypatch):
     db, actor, store = photo_setup
     monkeypatch.setattr(images, 'storage', lambda: pytest.fail('Preview must not contact Drive'))
-    emission = PreviewEmission(codigo_muestra='DH-UCS-M01', numero_informe='PREVIEW', fecha_emision=date.today(),
+    emission = PreviewEmission(codigo_muestra='DH-UCS-M01',
                                fotografias_locales={'antes': {'ancho': 1600, 'alto': 2560}, 'despues': {'ancho': 1707, 'alto': 2560}})
     html = preview(emission, db, actor)['html']
     assert html.count('data-report-photo=') == 2
@@ -103,11 +102,11 @@ def test_save_history_and_retry_keep_one_file_per_slot(photo_setup):
     after = uploaded(photo_setup, 'despues', request_id)
     assert uploaded(photo_setup, request_id=request_id) == before
     assert store.calls == 2
-    emission = SaveEmission(codigo_muestra='DH-UCS-M01', numero_informe='PHOTO-1', fecha_emision=date.today(),
+    emission = SaveEmission(codigo_muestra='DH-UCS-M01',
                             solicitud_id=request_id, imagenes={'antes': before, 'despues': after})
     issued = save(emission, db, actor)
     stored = db.get(Report, issued['id_reporte'])
-    assert stored.version_plantilla == 'ucs-v3'
+    assert stored.version_plantilla == 'ucs-v4'
     assert 'google_drive' in stored.datos_emitidos
     assert 'data:image' not in stored.datos_emitidos and 'Bearer' not in stored.datos_emitidos
     assert save(emission, db, actor)['id_reporte'] == issued['id_reporte']
@@ -130,21 +129,21 @@ def test_save_history_and_retry_keep_one_file_per_slot(photo_setup):
 @pytest.mark.skipif(not TEST_ACCESS, reason="Run with ESPECIALES_TEST_ACCESS=1")
 def test_guest_reports_and_photos_are_separate_from_account_history(photo_setup):
     db, _, store = photo_setup
-    reference = dict(codigo_muestra='DH-UCS-M01', fecha_emision=date.today())
+    reference = dict(codigo_muestra='DH-UCS-M01')
 
-    def issue(setup, number):
+    def issue(setup):
         request_id = uuid4()
         before = uploaded(setup, request_id=request_id)
         after = uploaded(setup, 'despues', request_id)
-        emission = SaveEmission(**reference, numero_informe=number, solicitud_id=request_id,
+        emission = SaveEmission(**reference, solicitud_id=request_id,
                                 imagenes={'antes': before, 'despues': after})
         return save(emission, db, setup[1])['id_reporte'], before
 
-    account_report, account_photo = issue(photo_setup, 'ACCOUNT')
-    guest_report, guest_photo = issue((db, TEST_USER, store), 'INVITADO')
+    account_report, account_photo = issue(photo_setup)
+    guest_report, guest_photo = issue((db, TEST_USER, store))
 
     assert [item['id_reporte'] for item in history(q='', page=1, db=db)['items']] == [guest_report]
-    assert 'INVITADO' in get_report(guest_report, db)['html']
+    assert f'EE-{guest_report:06d}' in get_report(guest_report, db)['html']
     assert db.get(Report, guest_report).usuario_emisor == TEST_USER.usuario
     with pytest.raises(HTTPException) as error:
         get_report(account_report, db)
@@ -187,7 +186,7 @@ def test_type_ownership_pairs_and_unissued_download_are_checked(photo_setup):
     with pytest.raises(HTTPException) as wrong_type:
         store_uploaded_image(ImageUpload(codigo_muestra='DH-PF-M01', posicion='antes', solicitud_id=uuid4()), BytesIO(JPEG), db, actor)
     assert wrong_type.value.status_code == 422
-    base = dict(codigo_muestra='DH-UCS-M01', numero_informe='P', fecha_emision=date.today(), solicitud_id=uuid4())
+    base = dict(codigo_muestra='DH-UCS-M01', solicitud_id=uuid4())
     with pytest.raises(HTTPException) as pair:
         save(SaveEmission(**base, imagenes={'antes': before}), db, actor)
     assert pair.value.status_code == 422
@@ -198,16 +197,15 @@ def test_type_ownership_pairs_and_unissued_download_are_checked(photo_setup):
     assert orientation.value.status_code == 422
     db.rollback()
     with pytest.raises(HTTPException):
-        preview(PreviewEmission(codigo_muestra='DH-UCS-M01', numero_informe='P', fecha_emision=date.today(), imagenes={'antes': before}), db, actor)
+        preview(PreviewEmission(codigo_muestra='DH-UCS-M01', imagenes={'antes': before}), db, actor)
 
 
 def test_optional_images_keep_template_and_signatures(photo_setup):
     db, actor, _ = photo_setup
-    issued = save(SaveEmission(codigo_muestra='DH-UCS-M01', numero_informe='P2', fecha_emision=date.today(),
-                               ejecutor='Ana Pérez', supervisor='Carlos García', solicitud_id=uuid4()), db, actor)
-    assert db.get(Report, issued['id_reporte']).version_plantilla == 'ucs-v3'
+    issued = save(SaveEmission(codigo_muestra='DH-UCS-M01', solicitud_id=uuid4()), db, actor)
+    assert db.get(Report, issued['id_reporte']).version_plantilla == 'ucs-v4'
     assert '<figure' not in issued['html'] and '<figcaption' not in issued['html']
-    for text in ('Ana Pérez', 'Ejecutor del Ensayo', 'Carlos García', 'Supervisor de Laboratorio'):
+    for text in ('Ejecutor del Ensayo', 'Supervisor de Laboratorio'):
         assert text in issued['html']
     assert issued['html'].count('class="firma-trazo"') == 2
 
@@ -385,24 +383,30 @@ def test_http_history_photo_is_private_and_releases_transfer_limit(monkeypatch):
 
 
 @pytest.mark.parametrize('kind,code,folder_key,abbreviation,version', [
-    ('UCS', 'MULTI-UCS-M01', 'ucs', 'UCS', 'ucs-v3'),
-    ('Corte directo', 'MULTI-CD-M01', 'corte-directo', 'CD', 'corte-directo-v3'),
-    ('Compresión triaxial', 'MULTI-TX-M01', 'compresion-triaxial', 'TX', 'compresion-triaxial-v3'),
-    ('Tracción indirecta', 'MULTI-TI-M01', 'traccion-indirecta', 'TI', 'traccion-indirecta-v2'),
+    ('UCS', 'MULTI-UCS-M01', 'ucs', 'UCS', 'ucs-v4'),
+    ('Corte directo', 'MULTI-CD-M01', 'corte-directo', 'CD', 'corte-directo-v4'),
+    ('Compresión triaxial', 'MULTI-TX-M01', 'compresion-triaxial', 'TX', 'compresion-triaxial-v4'),
+    ('Tracción indirecta', 'MULTI-TI-M01', 'traccion-indirecta', 'TI', 'traccion-indirecta-v3'),
     # CE uses UCS in its code but must keep its own template and Drive folder.
-    ('Determinación de constantes elásticas', 'MULTI-UCS-M02', 'constantes-elasticas', 'CE', 'constantes-elasticas-v2'),
+    ('Determinación de constantes elásticas', 'MULTI-UCS-M02', 'constantes-elasticas', 'CE', 'constantes-elasticas-v3'),
 ])
 def test_complete_photo_flow_for_each_assay_type(photo_setup, monkeypatch, kind, code, folder_key, abbreviation, version):
     db, actor, store = photo_setup
     report_format = FORMATS[kind.casefold()]
     result_values = {field: '1' if field in {'ucs_rotura', 'triaxial_rotura', 'traccion_vacia_28', 'corte_tipo_fractura'} else 12.5
                      for field in report_format.result_fields}
-    db.add_all(RegistroMaestro(idd=idd, codigo_muestra=code, tipo_ensayo=kind, sondaje='MULTI', **result_values)
-               for idd in (10, 11))
+    db.add_all(
+        RegistroMaestro(
+            idd=idd, codigo_muestra=code + stage, tipo_ensayo=kind, sondaje='MULTI',
+            desde=desde, hasta=60.0, **result_values,
+        )
+        for idd, (stage, desde) in enumerate(
+            [('A', 58.0), ('B', 59.0)] if abbreviation == 'TX' else [('', 58.0), ('', 58.0)], 10,
+        )
+    )
     db.commit()
     assert sample(codigo_muestra=code, db=db)['fotografias_habilitadas'] is True
-    common = dict(codigo_muestra=code, numero_informe='FOTOS-' + abbreviation, fecha_emision=date.today(),
-                  ejecutor='Ana Pérez', supervisor='Carlos García')
+    common = dict(codigo_muestra=code)
     # Ordinary reports omit the whole photo section in every assay type.
     empty = preview(PreviewEmission(**common), db, actor)['html']
     assert 'data-report-photo=' not in empty and 'class="fotos"' not in empty

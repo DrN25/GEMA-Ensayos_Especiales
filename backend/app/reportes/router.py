@@ -1,6 +1,6 @@
 import json
-from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import SpooledTemporaryFile
 from threading import BoundedSemaphore
@@ -24,12 +24,13 @@ from app.models import RegistroMaestro
 from app.reportes.plantillas.comunes.preparar_campos import NOMBRES_PROYECTO, preparar_campos
 from app.reportes import images
 from app.reportes.image_storage import BLOCK_SIZE, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
-from app.reportes.triaxial_charts import prepare_triaxial_charts
+from app.reportes.charts import prepare_direct_shear_chart, prepare_triaxial_charts
 from app.services.assay_identity import ASSAY_SERIES, assay_sample_key, classified_assay_type, nonblank_text
 
 
 router = APIRouter(prefix="/api/reportes", tags=["Reportes de ensayos"])
 maestro = RegistroMaestro
+REPORT_TIMEZONE = timezone(timedelta(hours=-5))
 
 
 @dataclass(frozen=True)
@@ -37,41 +38,47 @@ class ReportFormat:
     version: str
     template: str
     abbreviation: str
-    search_label: str
+    title: str
     result_fields: tuple[str, ...]
-    photo_folder: str | None = None
-    compact_layout: bool = False
+    photo_folder: str
     chart_template: str | None = None
+
+    @property
+    def search_label(self) -> str:
+        return f"{self.title} (UCS)" if self.abbreviation == "UCS" else self.title
 
 
 FORMATS = {
     "ucs": ReportFormat(
-        "ucs-v1", "ensayos/ucs.html", "UCS", "Compresión uniaxial (UCS)",
+        "ucs-v4", "ensayos/ucs.html", "UCS", "Compresión uniaxial",
         ("ucs_diametro", "ucs_carga_rotura", "ucs_resistencia", "ucs_resistencia_calculada", "ucs_rotura"),
+        photo_folder="ucs",
     ),
     "corte directo": ReportFormat(
-        "corte-directo-v1", "ensayos/corte-directo.html", "CD", "Corte directo",
+        "corte-directo-v4", "ensayos/corte-directo.html", "CD", "Corte directo",
         (
             "corte_tipo_fractura", "corte_area", "corte_esf_normal_kpa", "corte_esf_corte_kpa",
             "corte_esf_normal_mpa", "corte_esf_corte_mpa", "corte_cohesion_mpa", "corte_angulo_friccion",
         ),
         photo_folder="corte-directo",
+        chart_template="ensayos/corte-directo-mohr-coulomb.html",
     ),
     "compresión triaxial": ReportFormat(
-        "compresion-triaxial-v1", "ensayos/compresion-triaxial.html", "TX", "Compresión triaxial",
+        "compresion-triaxial-v4", "ensayos/compresion-triaxial.html", "TX", "Compresión triaxial",
         (
             "triaxial_carga_confinamiento", "triaxial_esfuerzo_maximo", "triaxial_resistencia_mpa", "triaxial_mi",
             "triaxial_cohesion_mpa", "triaxial_angulo_friccion", "triaxial_rotura",
         ),
         photo_folder="compresion-triaxial",
+        chart_template="ensayos/compresion-triaxial-graficos.html",
     ),
     "tracción indirecta": ReportFormat(
-        "traccion-indirecta-v1", "ensayos/traccion-indirecta.html", "TI", "Tracción indirecta",
+        "traccion-indirecta-v3", "ensayos/traccion-indirecta.html", "TI", "Tracción indirecta",
         ("traccion_carga_promedio", "traccion_resistencia_kgcm2", "traccion_vacia_28", "traccion_resistencia_mpa"),
         photo_folder="traccion-indirecta",
     ),
     "determinación de constantes elásticas": ReportFormat(
-        "constantes-elasticas-v1", "ensayos/constantes-elasticas.html", "CE", "Determinación de constantes elásticas",
+        "constantes-elasticas-v3", "ensayos/constantes-elasticas.html", "CE", "Determinación de constantes elásticas",
         (
             "ucs_diametro", "ucs_carga_rotura", "ucs_resistencia", "ucs_resistencia_calculada", "ucs_rotura",
             "elasticas_modulo_young", "elasticas_poisson",
@@ -79,30 +86,7 @@ FORMATS = {
         photo_folder="constantes-elasticas",
     ),
 }
-# Keep entries for issued template versions when introducing a new version.
 FORMATS_BY_VERSION = {item.version: item for item in FORMATS.values()}
-UCS_V2 = ReportFormat('ucs-v2', 'ensayos/ucs-v2.html', 'UCS', 'Compresión uniaxial (UCS)', FORMATS['ucs'].result_fields, photo_folder='ucs')
-FORMATS_BY_VERSION[UCS_V2.version] = UCS_V2
-FORMATS['ucs'] = UCS_V2
-
-for kind, version in (
-    ("ucs", "ucs-v3"),
-    ("corte directo", "corte-directo-v2"),
-    ("compresión triaxial", "compresion-triaxial-v2"),
-    ("tracción indirecta", "traccion-indirecta-v2"),
-    ("determinación de constantes elásticas", "constantes-elasticas-v2"),
-):
-    current = replace(FORMATS[kind], version=version, compact_layout=True)
-    FORMATS[kind] = current
-    FORMATS_BY_VERSION[version] = current
-
-for kind, version, template in (
-    ("corte directo", "corte-directo-v3", "ensayos/corte-directo-mohr-coulomb.html"),
-    ("compresión triaxial", "compresion-triaxial-v3", "ensayos/compresion-triaxial-graficos.html"),
-):
-    current = replace(FORMATS[kind], version=version, chart_template=template)
-    FORMATS[kind] = current
-    FORMATS_BY_VERSION[version] = current
 
 FORMAT_BY_SERIES = {item.abbreviation: kind for kind, item in FORMATS.items()}
 TYPE_ALIASES = {name: FORMAT_BY_SERIES[series] for name, series in ASSAY_SERIES.items() if series in FORMAT_BY_SERIES}
@@ -110,7 +94,8 @@ TYPE_ALIASES["compresion uniaxial"] = "ucs"
 SELECTION_FIELDS = {"codigo_muestra", "sondaje", "tipo_clave"}
 SOURCE_FIELDS = (
     "idd", "codigo_muestra", "tipo_ensayo", "proyecto", "sectores", "este", "norte", "elevacion",
-    "sondaje", "observacion", "lito1", "lito2", "lito3", "laboratorio", "desde", "hasta",
+    "sondaje", "observacion", "lito1", "lito2", "lito3", "laboratorio", "campana", "mes", "anio", "desde", "hasta",
+    "longitud_muestra",
     *dict.fromkeys(field for item in FORMATS.values() for field in item.result_fields),
 )
 jinja = Environment(
@@ -130,16 +115,8 @@ class Report(ReportBase):
 
     id_reporte: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     codigo_muestra: Mapped[str] = mapped_column(String(150))
-    numero_informe: Mapped[str] = mapped_column(Unicode(100))
-    fecha_emision: Mapped[date] = mapped_column(Date)
-    texto_titulo: Mapped[str] = mapped_column(Unicode(150))
-    ubicacion: Mapped[str] = mapped_column(Unicode(200))
-    ejecutor: Mapped[str] = mapped_column(Unicode(150), default="")
-    supervisor: Mapped[str] = mapped_column(Unicode(150), default="")
-    material: Mapped[str] = mapped_column(Unicode(150))
-    presentacion: Mapped[str] = mapped_column(Unicode(150))
-    muestreado: Mapped[str] = mapped_column(Unicode(150))
-    profundidad: Mapped[str] = mapped_column(Unicode(100))
+    codigo_reporte: Mapped[str] = mapped_column("numero_informe", Unicode(100))
+    fecha_reporte: Mapped[date] = mapped_column("fecha_emision", Date)
     usuario_id: Mapped[int] = mapped_column(Integer)
     usuario_emisor: Mapped[str] = mapped_column(Unicode(50))
     fecha_registro: Mapped[datetime] = mapped_column(DateTime)
@@ -157,16 +134,7 @@ class AssaySelection(BaseModel):
 
 
 class Emission(AssaySelection):
-    numero_informe: str = Field(min_length=1, max_length=100)
-    fecha_emision: date
-    texto_titulo: str = Field(default="", max_length=150)
-    ubicacion: str = Field(default="", max_length=200)
-    ejecutor: str = Field(default="", max_length=150)
-    supervisor: str = Field(default="", max_length=150)
-    material: str = Field(default="", max_length=150)
-    presentacion: str = Field(default="", max_length=150)
-    muestreado: str = Field(default="", max_length=150)
-    profundidad: str = Field(default="", max_length=100)
+
     imagenes: dict[Literal['antes', 'despues'], UUID] = Field(default_factory=dict)
 
 
@@ -189,7 +157,7 @@ def assay_type(value: str | None) -> str:
     return TYPE_ALIASES.get(key, key)
 
 
-def source_rows(db: Session, selection: AssaySelection) -> tuple[list[dict], ReportFormat]:
+def source_rows(db: Session, selection: AssaySelection) -> tuple[list[dict], ReportFormat, bool]:
     code = maestro.codigo_muestra
     kind = nonblank_text(maestro.tipo_ensayo)
     identity = nonblank_text(assay_sample_key(db, code, kind))
@@ -225,7 +193,13 @@ def source_rows(db: Session, selection: AssaySelection) -> tuple[list[dict], Rep
     if report_format is None:
         raise HTTPException(422, "El tipo de ensayo de este código todavía no tiene plantilla de reporte.")
 
-    for field, label in (("laboratorio", "laboratorio"), ("desde", "Desde"), ("hasta", "Hasta")):
+    grouped_stages = report_format.abbreviation == "TX" and any(
+        row["codigo_muestra"].strip() != row["codigo_canonico"] for row in rows
+    )
+    common_fields = [("laboratorio", "laboratorio")]
+    if not grouped_stages:
+        common_fields.extend((("desde", "Desde"), ("hasta", "Hasta")))
+    for field, label in common_fields:
         values = {str(row[field]).strip().casefold() for row in rows if row[field] is not None and str(row[field]).strip()}
         if len(values) > 1:
             raise HTTPException(422, f"Las corridas tienen distintos valores para {label}. Revisa el Registro Maestro.")
@@ -238,21 +212,21 @@ def source_rows(db: Session, selection: AssaySelection) -> tuple[list[dict], Rep
         if selection.sondaje:
             values["sondaje"] = selection.sondaje
         resolved.append(values)
-    return resolved, report_format
+    return resolved, report_format, grouped_stages
 
 
-def snapshot(db: Session, emission: Emission) -> tuple[dict, ReportFormat]:
-    rows, report_format = source_rows(db, emission)
-    fields = emission.model_dump(mode="json", exclude=SELECTION_FIELDS | {"solicitud_id", "imagenes", "fotografias_locales"})
-    fields["codigo_muestra"] = rows[0]["codigo_muestra"]
+def snapshot(db: Session, selection: AssaySelection, fecha_reporte: date | None = None) -> tuple[dict, ReportFormat]:
+    rows, report_format, grouped_stages = source_rows(db, selection)
     try:
-        context = preparar_campos(rows, fields)
+        context = preparar_campos(
+            rows, report_format.title, fecha_reporte or datetime.now(REPORT_TIMEZONE).date(),
+            agrupa_etapas=grouped_stages,
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    context.pop("formato_ensayo")
     return {
         "contexto": context,
-        "seleccion": emission.model_dump(include=SELECTION_FIELDS),
+        "seleccion": selection.model_dump(include=SELECTION_FIELDS),
         "corridas": [{field: row[field] for field in ("idd", *report_format.result_fields)} for row in rows],
     }, report_format
 
@@ -261,13 +235,15 @@ def render_html(data: dict, version: str) -> str:
     report_format = FORMATS_BY_VERSION.get(version)
     if report_format is None:
         raise HTTPException(409, "La versión de la plantilla de este reporte no está disponible.")
-    triaxial_charts = None
-    if report_format.chart_template and report_format.abbreviation == "TX":
-        triaxial_charts = prepare_triaxial_charts(data["corridas"])
+    chart_context = {}
+    if report_format.abbreviation == "CD":
+        chart_context["grafico_corte"] = prepare_direct_shear_chart(data["corridas"])
+    elif report_format.abbreviation == "TX":
+        chart_context["graficos_triaxial"] = prepare_triaxial_charts(data["corridas"])
     return jinja.get_template(report_format.template).render(
         **data["contexto"], corridas=data["corridas"], fotos=images.photo_urls(data),
-        foto_medidas=images.photo_layout(data), mostrar_variables=False, diseno_compacto=report_format.compact_layout,
-        grafico_ensayo=report_format.chart_template, graficos_triaxial=triaxial_charts,
+        foto_medidas=images.photo_layout(data), mostrar_variables=False,
+        grafico_ensayo=report_format.chart_template, **chart_context,
     )
 
 
@@ -280,7 +256,7 @@ _photo_transfers = BoundedSemaphore(2)
 
 
 def store_uploaded_image(payload, stream, db, user):
-    rows, report_format = source_rows(db, payload)
+    rows, report_format, _ = source_rows(db, payload)
     if not report_format.photo_folder:
         raise HTTPException(422, 'Este tipo de ensayo todavía no admite fotografías.')
     return images.issue_upload(db, user, rows[0]['codigo_muestra'].strip(), payload.posicion,
@@ -471,9 +447,8 @@ def search(
 def sample(codigo_muestra: str = Query(min_length=1, max_length=150), db: Session = Depends(get_db),
            sondaje: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
            tipo_clave: Annotated[str | None, Query(min_length=1, max_length=100)] = None):
-    data, report_format = snapshot(db, Emission(
+    data, report_format = snapshot(db, AssaySelection(
         codigo_muestra=codigo_muestra, sondaje=sondaje, tipo_clave=tipo_clave,
-        numero_informe="vista previa", fecha_emision=date.today(),
     ))
     return {
         "muestra": data["contexto"]["muestra"],
@@ -501,13 +476,15 @@ def preview(emission: PreviewEmission, db: Session = Depends(get_db), user: User
     return {"html": render_html(data, report_format.version)}
 
 
-def document(report: Report) -> dict:
-    data = json.loads(report.datos_emitidos)
+def document(report: Report, html: str | None = None) -> dict:
+    if html is None:
+        html = render_html(json.loads(report.datos_emitidos), report.version_plantilla)
     return {
         "id_reporte": report.id_reporte,
-        "numero_informe": report.numero_informe,
+        "codigo_reporte": report.codigo_reporte,
+        "fecha_reporte": report.fecha_reporte,
         "codigo_muestra": report.codigo_muestra,
-        "html": render_html(data, report.version_plantilla),
+        "html": html,
         "sigla_ensayo": FORMATS_BY_VERSION[report.version_plantilla].abbreviation,
     }
 
@@ -520,7 +497,6 @@ def save(emission: SaveEmission, db: Session = Depends(get_db), user: User | Tes
         return db.scalar(select(Report).where(Report.solicitud_id == key))
 
     def prior_document(report: Report):
-        fields = emission.model_dump(exclude=SELECTION_FIELDS | {"solicitud_id", "imagenes"})
         saved_data = json.loads(report.datos_emitidos)
         selection = saved_data.get("seleccion", {"codigo_muestra": report.codigo_muestra})
         stored = {position: value['id'] for position, value in saved_data.get('imagenes', {}).items()}
@@ -528,7 +504,6 @@ def save(emission: SaveEmission, db: Session = Depends(get_db), user: User | Tes
             report.usuario_id != user.id
             or any((selection.get(name) or "").casefold() != (getattr(emission, name) or "").casefold()
                    for name in SELECTION_FIELDS)
-            or any(getattr(report, name) != value for name, value in fields.items())
             or stored != {position: str(value) for position, value in emission.imagenes.items()}
         ):
             raise HTTPException(409, "La solicitud pertenece a otra emisión.")
@@ -538,23 +513,28 @@ def save(emission: SaveEmission, db: Session = Depends(get_db), user: User | Tes
     if existing is not None:
         return prior_document(existing)
 
-    data, report_format = snapshot(db, emission)
+    now = datetime.now(timezone.utc)
+    fecha_reporte = now.astimezone(REPORT_TIMEZONE).date()
+    data, report_format = snapshot(db, emission, fecha_reporte)
     report_format, photo_rows = add_photos(db, user, emission, data, report_format, lock=True)
-    html = render_html(data, report_format.version)
-    fields = emission.model_dump(exclude=SELECTION_FIELDS | {"solicitud_id", "imagenes"})
-    fields["codigo_muestra"] = data["contexto"]["muestra"]["codigo"]
     report = Report(
-        **fields,
+        codigo_muestra=data["contexto"]["muestra"]["codigo"],
+        codigo_reporte="",
+        fecha_reporte=fecha_reporte,
         solicitud_id=key,
         usuario_id=user.id,
         usuario_emisor=user.usuario,
-        fecha_registro=datetime.now(timezone.utc).replace(tzinfo=None),
+        fecha_registro=now.replace(tzinfo=None),
         version_plantilla=report_format.version,
         datos_emitidos=json.dumps(data, ensure_ascii=False),
     )
     db.add(report)
     try:
         db.flush()
+        report.codigo_reporte = f"EE-{report.id_reporte:06d}"
+        data["contexto"]["datos"]["codigo_reporte"] = report.codigo_reporte
+        report.datos_emitidos = json.dumps(data, ensure_ascii=False)
+        html = render_html(data, report_format.version)
         for photo in photo_rows:
             photo.id_reporte = report.id_reporte
         db.commit()
@@ -564,23 +544,26 @@ def save(emission: SaveEmission, db: Session = Depends(get_db), user: User | Tes
         if existing is None:
             raise
         return prior_document(existing)
-    return {"id_reporte": report.id_reporte, "codigo_muestra": report.codigo_muestra,
-            "numero_informe": report.numero_informe, "html": html,
-            "sigla_ensayo": report_format.abbreviation}
+    except Exception:
+        db.rollback()
+        raise
+    return document(report, html)
 
 
 @router.get("")
 def history(q: str = Query(default="", max_length=150), page: int = Query(default=1, ge=1, le=100000),
             db: Session = Depends(get_db)):
     size = 20
-    query = select(Report.id_reporte, Report.codigo_muestra, Report.numero_informe, Report.fecha_emision,
-                   Report.usuario_emisor, Report.version_plantilla, Report.datos_emitidos)
+    query = select(
+        Report.id_reporte, Report.codigo_muestra, Report.codigo_reporte.label("codigo_reporte"),
+        Report.fecha_reporte.label("fecha_reporte"), Report.usuario_emisor, Report.version_plantilla, Report.datos_emitidos,
+    ).where(Report.version_plantilla.in_(FORMATS_BY_VERSION))
     if TEST_ACCESS:
         query = query.where(Report.usuario_id == TEST_USER.id)
     if q.strip():
         query = query.where(or_(
             Report.codigo_muestra.contains(q.strip(), autoescape=True),
-            Report.numero_informe.contains(q.strip(), autoescape=True),
+            Report.codigo_reporte.contains(q.strip(), autoescape=True),
         ))
     rows = db.execute(query.order_by(Report.id_reporte.desc()).offset((page - 1) * size).limit(size + 1)).mappings().all()
     items = []
@@ -596,6 +579,6 @@ def history(q: str = Query(default="", max_length=150), page: int = Query(defaul
 @router.get("/{report_id}")
 def get_report(report_id: int, db: Session = Depends(get_db)):
     report = db.get(Report, report_id)
-    if report is None or (TEST_ACCESS and report.usuario_id != TEST_USER.id):
+    if report is None or report.version_plantilla not in FORMATS_BY_VERSION or (TEST_ACCESS and report.usuario_id != TEST_USER.id):
         raise HTTPException(404, "El reporte no existe.")
     return document(report)
