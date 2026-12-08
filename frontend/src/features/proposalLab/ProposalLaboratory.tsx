@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Calculator, CircleAlert, Save } from 'lucide-react';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
 import DirectShearWorkspace from './corteDirecto/DirectShearWorkspace';
 import TriaxialWorkspace from './triaxial/TriaxialWorkspace';
 import { getExample } from './examples';
+import { identifyIndirectTensionRows } from './indirectTensionPhotos';
 import ProposalReportPreview, { type ProposalReportContext } from './ProposalReportPreview';
 import {
   initialProposalRows,
@@ -128,6 +129,7 @@ function LaboratoryDraft({
   interval,
   details,
   onObservationsChange,
+  renderReport,
 }: {
   lab: ProposalLab;
   assay: Exclude<ProposalAssay, 'CD' | 'TX'>;
@@ -135,10 +137,17 @@ function LaboratoryDraft({
   interval: [string, string];
   details: SharedHeaderDetails;
   onObservationsChange: (observations: string) => void;
+  renderReport: (observations: string, rows: readonly ProposalRow[]) => ReactNode;
 }) {
   const format = proposalFormat(lab, assay);
   const [header, setHeader] = useState<ProposalRow>(() => proposalDefaults(format.cabecera));
-  const [rows, setRows] = useState<ProposalRow[]>(() => initialProposalRows(lab, assay, format));
+  const [rows, setRows] = useState<ProposalRow[]>(() => {
+    const initial = initialProposalRows(lab, assay, format);
+    return assay === 'TI' ? identifyIndirectTensionRows(initial) : initial;
+  });
+  function updateRows(next: ProposalRow[]) {
+    setRows(assay === 'TI' ? identifyIndirectTensionRows(next) : next);
+  }
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const draftKey = JSON.stringify([code, interval, details, header, rows]);
   const fresh = previewKey === draftKey;
@@ -178,8 +187,13 @@ function LaboratoryDraft({
         </div>
       )}
 
-      <ProposalTableTools assay={assay} columns={format.columnas} rows={rows} onChange={setRows} blankRow={blankRow} example={example} />
-      <ProposalAssayTable mode="edit" columns={format.columnas} rows={rows} onChange={setRows} blankRow={blankRow} />
+      <ProposalTableTools assay={assay} columns={format.columnas} rows={rows} onChange={updateRows} blankRow={blankRow} example={example} />
+      <ProposalAssayTable mode="edit" columns={format.columnas} rows={rows} onChange={updateRows} blankRow={blankRow} />
+      {assay === 'TI' && (
+        <p className="text-xs text-slate-400">
+          Para calcular la resistencia TI en el reporte, ingresa la carga de rotura (kN) de cada probeta.
+        </p>
+      )}
 
       {errors.length > 0 && (
         <ul className="space-y-1 text-xs text-red-400" aria-label="Validación de datos de laboratorio">
@@ -244,6 +258,7 @@ function LaboratoryDraft({
           <Save size={15} aria-hidden="true" /> Guardar en registro maestro
         </button>
       </div>
+      {renderReport(details.observations, rows)}
     </div>
   );
 }
@@ -285,7 +300,7 @@ export default function ProposalLaboratory({
 
   const code = [borehole?.trim().toUpperCase(), assay, sampleNumber.trim().toUpperCase()].filter(Boolean).join('-');
 
-  const renderReport = (notes: string) => assay ? (
+  const renderReport = (notes: string, rows?: readonly ProposalRow[]) => assay ? (
     <ProposalReportPreview key={assay} draft={{
       assay,
       code: borehole?.trim() && sampleNumber.trim() ? code : '',
@@ -297,6 +312,7 @@ export default function ProposalLaboratory({
       executionDate: date,
       lithologies,
       observations: notes,
+      indirectTensionRows: assay === 'TI' ? rows : undefined,
     }} />
   ) : null;
 
@@ -460,18 +476,16 @@ export default function ProposalLaboratory({
       )}
 
       {assay && assay !== 'CD' && assay !== 'TX' && (
-        <>
-          <LaboratoryDraft
-            key={lab + ':' + assay}
-            lab={lab}
-            assay={assay}
-            code={code}
-            interval={[from, to]}
-            details={{ operator, date, lithologies, observations }}
-            onObservationsChange={setObservations}
-          />
-          {renderReport(observations)}
-        </>
+        <LaboratoryDraft
+          key={lab + ':' + assay}
+          lab={lab}
+          assay={assay}
+          code={code}
+          interval={[from, to]}
+          details={{ operator, date, lithologies, observations }}
+          onObservationsChange={setObservations}
+          renderReport={renderReport}
+        />
       )}
     </div>
   );

@@ -1,11 +1,17 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { FileText, X } from 'lucide-react';
-import type { ProposalAssay } from './formats';
+import { optimizePhoto } from '../reports/reportPhotos';
+import type { ProposalAssay, ProposalRow } from './formats';
+import { renderIndirectTensionResults } from './indirectTensionReport';
+import { appendIndirectTensionPhotoPages, indirectTensionSpecimens, specimenPhotoSource,
+  type ReportSpecimen, type SpecimenPhotos } from './indirectTensionPhotos';
+import SpecimenPhotoFields, { type PhotoSelection } from './SpecimenPhotoFields';
 import { buttonClass, fieldClass, proposalNumber } from './proposalUtils';
 import template from './reportTemplates/base-a4.html?raw';
 import reportStyles from './reportTemplates/reporte-a4.css?raw';
 import signatureStyles from './reportTemplates/firmas.css?raw';
 import compactStyles from './reportTemplates/reporte-compacto.css?raw';
+import specimenPhotoStyles from './reportTemplates/fotos-probetas.css?raw';
 import laboratoryLogo from './reportTemplates/logo-laboratorio.jpeg?inline';
 
 export interface ProposalReportContext {
@@ -26,6 +32,7 @@ interface ProposalReportDraft extends ProposalReportContext {
   executionDate: string;
   lithologies: readonly string[];
   observations: string;
+  indirectTensionRows?: readonly ProposalRow[];
 }
 
 const reportTitles: Record<ProposalAssay, string> = {
@@ -47,7 +54,9 @@ function formatMeasurement(value: string | null | undefined) {
   return proposalNumber(value ?? '')?.toFixed(2) ?? '—';
 }
 
-function renderProposalReport(draft: ProposalReportDraft, norm: string, method: string) {
+function renderProposalReport(
+  draft: ProposalReportDraft, norm: string, method: string, specimens: readonly ReportSpecimen[], photos: SpecimenPhotos,
+) {
   const start = proposalNumber(draft.from);
   const end = proposalNumber(draft.to);
   const coordinates = draft.coordinates;
@@ -90,6 +99,12 @@ function renderProposalReport(draft: ProposalReportDraft, norm: string, method: 
     const field = element.dataset.reportField as keyof typeof fields;
     element.textContent = fields[field]?.trim() || '—';
   });
+  const results = document.querySelector('[data-report-results]');
+  if (draft.assay === 'TI' && results) {
+    renderIndirectTensionResults(results, draft.indirectTensionRows ?? []);
+    styles.textContent += '\n' + specimenPhotoStyles;
+    appendIndirectTensionPhotoPages(document, specimens, photos);
+  }
   return '<!doctype html>\n' + document.documentElement.outerHTML;
 }
 
@@ -100,10 +115,51 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
   const [html, setHtml] = useState('');
   const [norm, setNorm] = useState('');
   const [method, setMethod] = useState('');
+  const [photos, setPhotos] = useState<SpecimenPhotos>({});
+  const [processing, setProcessing] = useState<PhotoSelection | null>(null);
+  const [photoError, setPhotoError] = useState('');
+  const specimens = indirectTensionSpecimens(draft.indirectTensionRows ?? []);
+
+  const specimenIds = new Set(specimens.map(specimen => specimen.id));
+  const storedPhotos = Object.entries(photos);
+  if (storedPhotos.some(([id]) => !specimenIds.has(id))) {
+    setPhotos(Object.fromEntries(storedPhotos.filter(([id]) => specimenIds.has(id))));
+  }
+
+  async function selectPhoto(selection: PhotoSelection, file: File) {
+    setPhotoError('');
+    setProcessing(selection);
+    try {
+      const photo = await optimizePhoto(file);
+      const src = await specimenPhotoSource(photo.blob);
+      setPhotos(previous => ({
+        ...previous,
+        [selection.specimenId]: { ...previous[selection.specimenId], [selection.position]: { src, name: photo.name } },
+      }));
+    } catch (error) {
+      const specimen = specimens.find(item => item.id === selection.specimenId);
+      const message = error instanceof Error ? error.message : 'No se pudo preparar la fotografía.';
+      setPhotoError([specimen?.label, message].filter(Boolean).join(' · '));
+    } finally {
+      setProcessing(null);
+    }
+  }
+
+  function removePhoto({ specimenId, position }: PhotoSelection) {
+    setPhotoError('');
+    setPhotos(previous => {
+      const pair = { ...previous[specimenId] };
+      delete pair[position];
+      const next = { ...previous };
+      if (pair.antes || pair.despues) next[specimenId] = pair;
+      else delete next[specimenId];
+      return next;
+    });
+  }
 
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setHtml(renderProposalReport(draft, norm, method));
+    if (!processing) setHtml(renderProposalReport(draft, norm, method, specimens, photos));
   }
 
   return (
@@ -129,23 +185,29 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
             </button>
           </header>
 
-          <form onSubmit={preview} className="grid shrink-0 items-end gap-3 border-b border-navy-800 px-4 py-3 sm:grid-cols-[1fr_1fr_auto] sm:px-5">
-            <label className="grid min-w-0 gap-1 text-xs font-semibold text-slate-300">
-              <span>Norma <span className="font-normal text-slate-400">(opcional)</span></span>
-              <input autoFocus type="text" value={norm} onChange={event => setNorm(event.target.value)}
-                maxLength={40} placeholder="ASTM D3967" className={fieldClass} />
-            </label>
-            <label className="grid min-w-0 gap-1 text-xs font-semibold text-slate-300">
-              <span>Método <span className="font-normal text-slate-400">(opcional)</span></span>
-              <input type="text" list={methodsId} value={method} onChange={event => setMethod(event.target.value)}
-                maxLength={100} placeholder="Selecciona o escribe un método" className={fieldClass} />
-            </label>
-            <datalist id={methodsId}>
-              {methodOptions.map(option => <option key={option} value={option} />)}
-            </datalist>
-            <button type="submit" className={buttonClass + ' min-h-10 justify-self-start sm:justify-self-auto'}>
-              {html ? 'Actualizar vista previa' : 'Ver vista previa'}
-            </button>
+          <form onSubmit={preview} className="max-h-[62dvh] min-h-0 shrink-0 space-y-3 overflow-y-auto border-b border-navy-800 px-4 py-3 sm:px-5">
+            <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-slate-300">
+                <span>Norma <span className="font-normal text-slate-400">(opcional)</span></span>
+                <input autoFocus type="text" value={norm} onChange={event => setNorm(event.target.value)}
+                  maxLength={40} placeholder="ASTM D3967" className={fieldClass} />
+              </label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-slate-300">
+                <span>Método <span className="font-normal text-slate-400">(opcional)</span></span>
+                <input type="text" list={methodsId} value={method} onChange={event => setMethod(event.target.value)}
+                  maxLength={100} placeholder="Selecciona o escribe un método" className={fieldClass} />
+              </label>
+              <datalist id={methodsId}>
+                {methodOptions.map(option => <option key={option} value={option} />)}
+              </datalist>
+              <button type="submit" disabled={Boolean(processing)} className={buttonClass + ' min-h-10 justify-self-start sm:justify-self-auto'}>
+                {html ? 'Actualizar vista previa' : 'Ver vista previa'}
+              </button>
+            </div>
+            {specimens.length > 0 && (
+              <SpecimenPhotoFields specimens={specimens} photos={photos} processing={processing} error={photoError}
+                onSelect={(selection, file) => void selectPhoto(selection, file)} onRemove={removePhoto} />
+            )}
           </form>
 
           {html && <iframe title="Reporte preliminar CONTROLS" sandbox="" srcDoc={html} className="block h-[72dvh] min-h-0 w-full bg-white" />}

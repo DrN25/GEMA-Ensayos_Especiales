@@ -40,3 +40,19 @@
 
 .campo-observaciones dd { white-space: pre-wrap; }
 .resultados-pendientes { margin: 0; padding: 3mm 2.2mm; color: #465a70; font-size: 8.5pt; }
+
+.resumen-ti {
+  width: 49mm;
+  margin: 1.5mm .6mm 0 auto;
+  border-collapse: collapse;
+  font-size: 8pt;
+  break-inside: avoid;
+}
+
+.resumen-ti th, .resumen-ti td {
+  padding: 1.2mm 2mm;
+  border: .26mm solid var(--borde);
+}
+
+.resumen-ti th { background: var(--celeste); text-align: left; }
+.resumen-ti td { width: 18mm; text-align: right; font-variant-numeric: tabular-nums; }

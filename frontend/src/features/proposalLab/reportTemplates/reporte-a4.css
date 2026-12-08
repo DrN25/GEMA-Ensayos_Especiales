@@ -274,4 +274,5 @@ body { margin: 0; }
 @media print {
   html, body { background: #fff; }
   .hoja { margin: 0; box-shadow: none; }
+  .hoja + .hoja { break-before: page; }
 }
