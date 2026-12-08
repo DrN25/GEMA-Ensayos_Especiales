@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Calculator, CircleAlert, FileText, Save } from 'lucide-react';
+import { Calculator, CircleAlert, Save } from 'lucide-react';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
 import DirectShearWorkspace from './corteDirecto/DirectShearWorkspace';
 import TriaxialWorkspace from './triaxial/TriaxialWorkspace';
 import { getExample } from './examples';
+import ProposalReportPreview, { type ProposalReportContext } from './ProposalReportPreview';
 import {
   initialProposalRows,
   proposalAssays,
@@ -59,6 +60,7 @@ interface ProposalLaboratoryProps {
   from: string;
   to: string;
   lithologyRef?: ProposalLithologyRef;
+  reportCoordinates?: ProposalReportContext['coordinates'];
 }
 
 interface SharedHeaderDetails {
@@ -241,9 +243,6 @@ function LaboratoryDraft({
         <button type="button" className={buttonClass} disabled>
           <Save size={15} aria-hidden="true" /> Guardar en registro maestro
         </button>
-        <button type="button" className={buttonClass} disabled>
-          <FileText size={15} aria-hidden="true" /> Ver reporte
-        </button>
       </div>
     </div>
   );
@@ -257,6 +256,7 @@ export default function ProposalLaboratory({
   from,
   to,
   lithologyRef,
+  reportCoordinates,
 }: ProposalLaboratoryProps) {
   const lab: ProposalLab = proposalLabs[0];
   const [selection, setSelection] = useState<{ source: ProposalLaboratoryProps['sampleAssay']; assay: ProposalAssay | '' }>(
@@ -284,6 +284,21 @@ export default function ProposalLaboratory({
   const [observations, setObservations] = useState('');
 
   const code = [borehole?.trim().toUpperCase(), assay, sampleNumber.trim().toUpperCase()].filter(Boolean).join('-');
+
+  const renderReport = (notes: string) => assay ? (
+    <ProposalReportPreview key={assay} draft={{
+      assay,
+      code: borehole?.trim() && sampleNumber.trim() ? code : '',
+      borehole,
+      project,
+      coordinates: reportCoordinates,
+      from,
+      to,
+      executionDate: date,
+      lithologies,
+      observations: notes,
+    }} />
+  ) : null;
 
   const updateLithologyAt = (index: 0 | 1 | 2, rawValue: string) => {
     setLithoState(previous => {
@@ -411,6 +426,7 @@ export default function ProposalLaboratory({
       {assay === 'CD' && (
         <DirectShearWorkspace
           key={lab + ':CD'}
+          renderReport={renderReport}
           code={code}
           borehole={borehole}
           project={project}
@@ -428,6 +444,7 @@ export default function ProposalLaboratory({
       {assay === 'TX' && (
         <TriaxialWorkspace
           key={lab + ':TX'}
+          renderReport={renderReport}
           code={code}
           borehole={borehole}
           project={project}
@@ -443,15 +460,18 @@ export default function ProposalLaboratory({
       )}
 
       {assay && assay !== 'CD' && assay !== 'TX' && (
-        <LaboratoryDraft
-          key={lab + ':' + assay}
-          lab={lab}
-          assay={assay}
-          code={code}
-          interval={[from, to]}
-          details={{ operator, date, lithologies, observations }}
-          onObservationsChange={setObservations}
-        />
+        <>
+          <LaboratoryDraft
+            key={lab + ':' + assay}
+            lab={lab}
+            assay={assay}
+            code={code}
+            interval={[from, to]}
+            details={{ operator, date, lithologies, observations }}
+            onObservationsChange={setObservations}
+          />
+          {renderReport(observations)}
+        </>
       )}
     </div>
   );

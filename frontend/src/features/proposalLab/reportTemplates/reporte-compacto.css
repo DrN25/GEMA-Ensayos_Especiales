@@ -1,0 +1,42 @@
+/* Compact layout for current report versions. */
+
+.seccion + .seccion { margin-top: 3.075mm; }
+
+.titulo-seccion {
+  gap: 3.225mm;
+  min-height: 5.325mm;
+  padding-inline: 2.25mm;
+  font-size: 8.625pt;
+}
+
+.titulo-seccion .icono {
+  transform: scale(.75);
+  transform-origin: left center;
+}
+
+.datos {
+  padding-top: 1.65mm;
+  font-size: 8.5pt;
+}
+
+.campo { min-height: 3.9mm; }
+
+.tabla-resultados {
+  margin-top: 2.475mm;
+  font-size: 8pt;
+}
+
+.tabla-resultados th,
+.tabla-resultados td {
+  padding-block: 1.125mm;
+}
+
+.tabla-resultados th { height: 10.575mm; }
+.tabla-resultados td { height: 7.5mm; }
+.tabla-corte-directo td,
+.tabla-corridas td { height: 6.375mm; }
+
+.leyenda { margin-top: 3mm; }
+
+.campo-observaciones dd { white-space: pre-wrap; }
+.resultados-pendientes { margin: 0; padding: 3mm 2.2mm; color: #465a70; font-size: 8.5pt; }

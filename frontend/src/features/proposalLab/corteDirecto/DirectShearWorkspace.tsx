@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
@@ -79,6 +79,7 @@ export interface DirectShearWorkspaceProps {
   project?: string;
   interval: [string, string];
   details: DirectShearSharedDetails;
+  renderReport: (observations: string) => ReactNode;
 }
 
 type CdTabId = 'probeta' | 'lecturas' | 'resultados' | 'exportacion';
@@ -89,6 +90,7 @@ export default function DirectShearWorkspace({
   project,
   interval,
   details,
+  renderReport,
 }: DirectShearWorkspaceProps) {
   const [registroMode, setRegistroMode] = useState<RegistroMode>('lecturas');
   const [activeTab, setActiveTab] = useState<CdTabId>('probeta');
@@ -1297,6 +1299,7 @@ export default function DirectShearWorkspace({
           )}
         </div>
       )}
+      {renderReport(observacionesCorte)}
     </div>
   );
 }

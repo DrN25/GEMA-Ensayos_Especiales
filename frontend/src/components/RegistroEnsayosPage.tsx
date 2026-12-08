@@ -833,7 +833,7 @@ export default function RegistroEnsayosPage({ apiBase, mode, onSaved }: Registra
       <Section number={3} tone={mode === 'propuesta' ? sectionTones.lab : laboratoryTone} title={mode === 'registro' && assay ? 'Laboratorio · ' + assayFormatLabels[assay] : 'Laboratorio'} icon={<Cylinder size={18} />}>
         {mode === 'propuesta' ? (
           <ProposalLaboratory sampleAssay={assay} borehole={hole?.code} project={automaticProject || project?.name} sampleNumber={sample}
-            from={from} to={to} lithologyRef={lithologyRef} />
+            from={from} to={to} lithologyRef={lithologyRef} reportCoordinates={{ east, north, elevation }} />
         ) : assay
           ? (
             <>

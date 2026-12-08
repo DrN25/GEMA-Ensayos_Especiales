@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+  <title>Reporte preliminar CONTROLS</title>
+</head>
+<body>
+  <article class="hoja" aria-labelledby="titulo-reporte">
+    <header class="encabezado-informe">
+      <div class="encabezado-logo">
+        <img alt="">
+        <span>Laboratorio geotécnico</span>
+      </div>
+      <div class="encabezado-centro">
+        <p class="encabezado-tipo">Informe de ensayo</p>
+        <div class="encabezado-tema">
+          <h1 id="titulo-reporte" data-report-field="assay"></h1>
+          <p class="encabezado-referencia" data-report-reference hidden></p>
+        </div>
+      </div>
+      <dl class="encabezado-control">
+        <div><dt>Versión</dt><dd>01</dd></div>
+        <div><dt>Código</dt><dd></dd></div>
+        <div><dt>Aprob.</dt><dd></dd></div>
+        <div><dt>Fecha</dt><dd></dd></div>
+        <div><dt>Página</dt><dd>1 de 1</dd></div>
+      </dl>
+    </header>
+    <main class="contenido">
+      <section class="seccion" aria-labelledby="titulo-datos" data-report-first-page>
+        <h2 class="titulo-seccion" id="titulo-datos">
+          <span class="icono icono-personas" aria-hidden="true"><i></i><i></i></span>
+          Datos de Registro
+        </h2>
+        <div class="datos datos-generales">
+          <dl class="grupo-datos">
+            <div class="campo"><dt>Laboratorio Ejecutor</dt><dd>CONTROLS</dd></div>
+            <div class="campo"><dt>Proyecto</dt><dd data-report-field="project"></dd></div>
+            <div class="campo"><dt>Campaña de perforación</dt><dd>—</dd></div>
+          </dl>
+          <dl class="grupo-datos">
+            <div class="campo"><dt>Fecha de Reporte</dt><dd data-report-field="reportDate"></dd></div>
+            <div class="campo"><dt>Código de Reporte</dt><dd>—</dd></div>
+          </dl>
+        </div>
+      </section>
+      <section class="seccion" aria-labelledby="titulo-muestra" data-report-first-page>
+        <h2 class="titulo-seccion" id="titulo-muestra">
+          <span class="icono icono-roca" aria-hidden="true"></span>
+          Datos de la Muestra
+        </h2>
+        <div class="datos datos-muestra">
+          <dl class="grupo-datos">
+            <div class="campo campo-codigo"><dt>Código</dt><dd data-report-field="code"></dd></div>
+            <div class="campo"><dt>Sondaje</dt><dd data-report-field="borehole"></dd></div>
+            <div class="campo campo-observaciones"><dt>Observaciones</dt><dd data-report-field="observations"></dd></div>
+            <div class="campo"><dt>Fecha de Ejecución del Ensayo</dt><dd data-report-field="executionDate"></dd></div>
+          </dl>
+          <dl class="grupo-datos">
+            <div class="campo"><dt>Coordenadas</dt><dd class="coordenadas" data-report-field="coordinates"></dd></div>
+            <div class="campo"><dt>Sector</dt><dd>—</dd></div>
+          </dl>
+          <dl class="grupo-datos">
+            <div class="campo"><dt>Litología</dt><dd data-report-field="lithology"></dd></div>
+            <div class="campo"><dt>Profundidad</dt><dd data-report-field="depth"></dd></div>
+            <div class="campo"><dt>Longitud de muestra</dt><dd>—</dd></div>
+          </dl>
+        </div>
+      </section>
+      <section class="seccion" aria-labelledby="titulo-resultados">
+        <h2 class="titulo-seccion" id="titulo-resultados">
+          <span class="icono icono-resultados" aria-hidden="true"><i></i><i></i><i></i></span>
+          Resultados
+        </h2>
+        <div data-report-results>
+          <p class="resultados-pendientes">El formato de resultados está en preparación.</p>
+        </div>
+      </section>
+
+      <div class="firmas firmas-comunes" role="group" aria-label="Firmas del ejecutor y supervisor">
+        <div class="firma">
+          <span class="firma-trazo" aria-hidden="true"></span>
+          <p class="firma-datos">Ejecutor del Ensayo</p>
+        </div>
+        <div class="firma">
+          <span class="firma-trazo" aria-hidden="true"></span>
+          <p class="firma-datos">Supervisor de Laboratorio</p>
+        </div>
+      </div>
+    </main>
+    <footer class="pie" aria-hidden="true"><span></span></footer>
+  </article>
+</body>
+</html>

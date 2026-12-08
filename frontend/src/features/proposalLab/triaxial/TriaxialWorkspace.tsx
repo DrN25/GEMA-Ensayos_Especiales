@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
@@ -67,6 +67,7 @@ export interface TriaxialWorkspaceProps {
   project?: string;
   interval: [string, string];
   details: TriaxialSharedDetails;
+  renderReport: (observations: string) => ReactNode;
 }
 
 type TxTabId = 'probetas' | 'lecturas' | 'resultados' | 'exportacion';
@@ -92,6 +93,7 @@ export default function TriaxialWorkspace({
   project,
   interval,
   details,
+  renderReport,
 }: TriaxialWorkspaceProps) {
   const [registroMode, setRegistroMode] = useState<TxRegistroMode>('lecturas');
   const [activeTab, setActiveTab] = useState<TxTabId>('probetas');
@@ -1371,6 +1373,7 @@ export default function TriaxialWorkspace({
           )}
         </div>
       )}
+      {renderReport(observacionesGenerales)}
     </div>
   );
 }
