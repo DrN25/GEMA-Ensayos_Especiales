@@ -133,9 +133,9 @@ export interface TxSecantConstants {
 }
 
 export const EXAMPLE_TX_REPORT_SPECIMENS: RawTxSpecimenRow[] = [
-  { probeta: 'TX-01', diametro_mm: '61.0', longitud_mm: '132.1', base_medicion_mm: '132.1', tipo_rotura: 'Por estructura', observaciones: 'Informe', area_reportada_cm2: '29.26', confinamiento_nominal_MPa: '1.5', razon_MPa_s: '0.69' },
-  { probeta: 'TX-02', diametro_mm: '61.1', longitud_mm: '130.7', base_medicion_mm: '130.7', tipo_rotura: 'Por estructura', observaciones: 'Informe', area_reportada_cm2: '29.32', confinamiento_nominal_MPa: '3.0', razon_MPa_s: '0.77' },
-  { probeta: 'TX-03', diametro_mm: '61.0', longitud_mm: '131.6', base_medicion_mm: '131.6', tipo_rotura: 'Por estructura', observaciones: 'Informe; tabla de lecturas recortada', area_reportada_cm2: '29.22', confinamiento_nominal_MPa: '6.0', razon_MPa_s: '0.56' },
+  { probeta: 'TX-01', diametro_mm: '61.0', longitud_mm: '132.1', base_medicion_mm: '', tipo_rotura: 'Por estructura', observaciones: 'Informe', area_reportada_cm2: '29.26', confinamiento_nominal_MPa: '1.5', razon_MPa_s: '0.69' },
+  { probeta: 'TX-02', diametro_mm: '61.1', longitud_mm: '130.7', base_medicion_mm: '', tipo_rotura: 'Por estructura', observaciones: 'Informe', area_reportada_cm2: '29.32', confinamiento_nominal_MPa: '3.0', razon_MPa_s: '0.77' },
+  { probeta: 'TX-03', diametro_mm: '61.0', longitud_mm: '131.6', base_medicion_mm: '', tipo_rotura: 'Por estructura', observaciones: 'Informe; tabla de lecturas recortada', area_reportada_cm2: '29.22', confinamiento_nominal_MPa: '6.0', razon_MPa_s: '0.56' },
 ];
 
 export const EXAMPLE_TX_REPORT_READINGS: RawTxReadingRow[] = (() => {
@@ -229,7 +229,7 @@ export const { spec: EXAMPLE_TX_SYNTHETIC_SPECIMENS, rows: EXAMPLE_TX_SYNTHETIC_
       probeta: p,
       diametro_mm: '63.5',
       longitud_mm: '140.0',
-      base_medicion_mm: '140.0',
+      base_medicion_mm: '',
       tipo_rotura: 'Corte inclinado',
       observaciones: 'Ejemplo sintético',
       area_reportada_cm2: '',
@@ -256,7 +256,7 @@ export function emptyTxSpecimenRow(index = 1): RawTxSpecimenRow {
     probeta: `TX-0${index}`,
     diametro_mm: '63.5',
     longitud_mm: '140.0',
-    base_medicion_mm: '140.0',
+    base_medicion_mm: '',
     tipo_rotura: 'ESTRUCTURA',
     observaciones: '',
     area_reportada_cm2: '',
@@ -308,15 +308,17 @@ export function processTxSpecimens(rawSpecimens: RawTxSpecimenRow[]): {
 
     const d = parseNum(r.diametro_mm);
     const l = parseNum(r.longitud_mm);
-    const base = parseNum(r.base_medicion_mm);
     if (d === null || d <= 0) return { specimens: [], error: `${probeta}: "diametro_mm" debe ser > 0.` };
     if (l === null || l <= 0) return { specimens: [], error: `${probeta}: "longitud_mm" debe ser > 0.` };
-    if (base === null || base <= 0) return { specimens: [], error: `${probeta}: "base_medicion_mm" debe ser > 0.` };
+    const base = r.base_medicion_mm?.trim() ? parseNum(r.base_medicion_mm) : l;
+    if (base === null || base <= 0) {
+      return { specimens: [], error: `${probeta}: "base_medicion_mm" debe ser > 0 si se informa en el archivo de probetas.` };
+    }
 
     const areaGeomMm2 = (Math.PI * d * d) / 4;
     const areaRep = r.area_reportada_cm2?.trim() ? parseNum(r.area_reportada_cm2) : null;
     if (r.area_reportada_cm2?.trim() && (areaRep === null || areaRep <= 0)) {
-      return { specimens: [], error: `${probeta}: "area_reportada_cm2" inválida.` };
+      return { specimens: [], error: `${probeta}: el Área Inicial debe ser un número mayor que 0.` };
     }
     const conf = r.confinamiento_nominal_MPa?.trim() ? parseNum(r.confinamiento_nominal_MPa) : null;
     const razon = r.razon_MPa_s?.trim() ? parseNum(r.razon_MPa_s) : null;

@@ -50,9 +50,8 @@ export function triaxialReport(data: TriaxialReportData): ReportSection[] {
         reportFields('Condición y observaciones', data.specimenFields),
         ...reportNote(data.specimenError),
         reportTable('Geometría y condición de cada probeta', {
-          probeta: 'Probeta', diametro_mm: 'D (mm)', longitud_mm: 'L (mm)', base_medicion_mm: 'Base (mm)',
-          area_reportada_cm2: 'Área reportada (cm²)', confinamiento_nominal_MPa: 'σ3 nom. (MPa)',
-          razon_MPa_s: 'Razón (MPa/s)', tipo_rotura: 'Tipo de rotura', observaciones: 'Observaciones',
+          probeta: 'Probeta', diametro_mm: 'D (mm)', longitud_mm: 'L (mm)',
+          tipo_rotura: 'Tipo de rotura', area_reportada_cm2: 'Área Inicial', observaciones: 'Observaciones',
         }, data.specimens),
         ...(data.geometry.length ? [reportTable('Geometría calculada', {
           probeta: 'Probeta', LD: 'L/D', area_calculada_cm2: 'Área circular (cm²)',
@@ -67,7 +66,7 @@ export function triaxialReport(data: TriaxialReportData): ReportSection[] {
         reportTable('Lecturas procesadas', {
           probeta: 'Probeta', tiempo_s: 'Tiempo (s)', sigma3_MPa: 'σ3 (MPa)', sigma1_MPa: 'σ1 (MPa)',
           q_MPa: 'q (MPa)', carga_diferencial_kN: 'Carga (kN)', despl_axial_mm: 'δa (mm)', deform_axial_pct: 'εa (%)',
-          deform_lateral_pct: 'εlat (%)', area_mm2: 'Área (mm²)', base_medicion_mm: 'Base (mm)',
+          deform_lateral_pct: 'εlat (%)', area_mm2: 'Área (mm²)',
         }, data.readings),
         ...(data.readingError ? [reportTable('Datos ingresados', {
           probeta: 'Probeta', tiempo_s: 'Tiempo (s)', sigma3_MPa: 'σ3 (MPa)', sigma1_MPa: 'σ1 (MPa)',

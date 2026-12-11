@@ -294,7 +294,7 @@ export default function TriaxialWorkspace({
         probeta: r[mapping.probeta] ?? '',
         diametro_mm: r[mapping.diametro_mm] ?? '63.5',
         longitud_mm: r[mapping.longitud_mm] ?? '140.0',
-        base_medicion_mm: r[mapping.base_medicion_mm] ?? r[mapping.longitud_mm] ?? '140.0',
+        base_medicion_mm: r[mapping.base_medicion_mm] ?? '',
         tipo_rotura: r[mapping.tipo_rotura] ?? 'ESTRUCTURA',
         observaciones: r[mapping.observaciones] ?? '',
         area_reportada_cm2: r[mapping.area_reportada_cm2] ?? '',
@@ -595,11 +595,8 @@ export default function TriaxialWorkspace({
                         <th className="min-w-24 px-2 py-2">Probeta</th>
                         <th className="min-w-24 px-2 py-2">D (mm)</th>
                         <th className="min-w-24 px-2 py-2">L (mm)</th>
-                        <th className="min-w-24 px-2 py-2">Base (mm)</th>
                         <th className="min-w-36 px-2 py-2">Tipo de rotura</th>
-                        <th className="min-w-24 px-2 py-2">Área rep. (cm²)</th>
-                        <th className="min-w-24 px-2 py-2">σ3 nom. (MPa)</th>
-                        <th className="min-w-24 px-2 py-2">Razón (MPa/s)</th>
+                        <th className="min-w-24 px-2 py-2" title="Área inicial en cm²">Área Inicial</th>
                         <th className="min-w-40 px-2 py-2">Observaciones</th>
                         <th className="px-2 py-2">Acción</th>
                       </tr>
@@ -621,7 +618,7 @@ export default function TriaxialWorkspace({
                                 }
                               />
                             </td>
-                            {(['diametro_mm', 'longitud_mm', 'base_medicion_mm'] as const).map(col => (
+                            {(['diametro_mm', 'longitud_mm'] as const).map(col => (
                               <td key={col} className="px-1.5 py-1.5">
                                 <input
                                   inputMode="decimal"
@@ -649,20 +646,18 @@ export default function TriaxialWorkspace({
                                 ))}
                               </select>
                             </td>
-                            {(['area_reportada_cm2', 'confinamiento_nominal_MPa', 'razon_MPa_s'] as const).map(col => (
-                              <td key={col} className="px-1.5 py-1.5">
-                                <input
-                                  inputMode="decimal"
-                                  aria-label={`${col} probeta ${idx + 1}`}
-                                  className={fieldClass + ' text-right font-mono tabular-nums'}
-                                  value={row[col]}
-                                  onChange={e => {
-                                    const val = e.target.value.replace(',', '.');
-                                    setSpecimensRaw(prev => prev.map((it, i) => (i === idx ? { ...it, [col]: val } : it)));
-                                  }}
-                                />
-                              </td>
-                            ))}
+                            <td className="px-1.5 py-1.5">
+                              <input
+                                inputMode="decimal"
+                                aria-label={`Área inicial (cm²), probeta ${idx + 1}`}
+                                className={fieldClass + ' text-right font-mono tabular-nums'}
+                                value={row.area_reportada_cm2}
+                                onChange={e => {
+                                  const val = e.target.value.replace(',', '.');
+                                  setSpecimensRaw(prev => prev.map((it, i) => (i === idx ? { ...it, area_reportada_cm2: val } : it)));
+                                }}
+                              />
+                            </td>
                             <td className="px-1.5 py-1.5">
                               <input
                                 aria-label={`Observaciones probeta ${idx + 1}`}

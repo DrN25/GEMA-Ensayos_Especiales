@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildTxSummary,
   computeTxSecantConstants,
+  emptyTxSpecimenRow,
   evaluateTxDirectSummary,
   EXAMPLE_TX_REPORT_READINGS,
   EXAMPLE_TX_REPORT_SPECIMENS,
@@ -17,6 +18,23 @@ import {
 } from '../triaxial/triaxialMath';
 
 describe('Propuesta de Registro · Triaxial CONTROLS', () => {
+  it('usa L como base de deformación y respeta la base explícita de una plantilla anterior', () => {
+    const specimen = { ...emptyTxSpecimenRow(), longitud_mm: '125' };
+    const { specimens, error } = processTxSpecimens([
+      specimen,
+      { ...specimen, probeta: 'TX-02', base_medicion_mm: '100' },
+    ]);
+    expect(error).toBeNull();
+
+    const reading = { tiempo_s: '0', sigma3_MPa: '2', sigma1_MPa: '5', despl_axial_mm: '1', deform_lateral_pct: '' };
+    const result = processTxReadings(specimens, [
+      { ...reading, probeta: 'TX-01' },
+      { ...reading, probeta: 'TX-02' },
+    ], 'sigma1');
+    expect(result.error).toBeNull();
+    expect(result.readings.map(row => row.deform_axial_pct)).toEqual([0.8, 1]);
+  });
+
   it('procesa las 32 lecturas del informe de referencia, conserva σ1 < σ3 con q nulo y ajusta envolvente', () => {
     const specRes = processTxSpecimens(EXAMPLE_TX_REPORT_SPECIMENS);
     expect(specRes.error).toBeNull();
