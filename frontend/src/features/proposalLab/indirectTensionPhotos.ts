@@ -1,6 +1,7 @@
 import type { PhotoPosition } from '../reports/reportPhotos';
 import type { ProposalRow } from './formats';
 import photosSection from './reportTemplates/traccion-indirecta-fotos.html?raw';
+import { proposalReportPages } from './proposalReportPages';
 
 const pairsPerPage = 3;
 
@@ -49,27 +50,12 @@ export function appendIndirectTensionPhotoPages(
   const withPhotos = specimens.filter(({ id }) => photos[id]?.antes || photos[id]?.despues);
   if (!withPhotos.length) return;
 
-  const firstPage = document.querySelector('.hoja');
-  const heading = firstPage?.querySelector('.encabezado-informe');
-  const footer = firstPage?.querySelector('.pie');
-  const signatures = firstPage?.querySelector('.firmas-comunes');
-  if (!firstPage || !heading || !footer || !signatures) return;
-
-  const pages = [firstPage];
+  const pages = proposalReportPages(document);
   const template = document.createElement('template');
   template.innerHTML = photosSection;
 
   for (let start = 0; start < withPhotos.length; start += pairsPerPage) {
-    const page = document.createElement('article');
-    const pageNumber = pages.length + 1;
-    const titleId = 'titulo-reporte-pagina-' + pageNumber;
-    const pageHeading = heading.cloneNode(true) as HTMLElement;
-    pageHeading.querySelector('h1')?.setAttribute('id', titleId);
-    page.className = 'hoja';
-    page.setAttribute('aria-labelledby', titleId);
-
-    const content = document.createElement('main');
-    content.className = 'contenido';
+    const { content } = pages.append();
     const section = template.content.cloneNode(true) as DocumentFragment;
     const body = section.querySelector('tbody');
     if (!body) return;
@@ -97,14 +83,8 @@ export function appendIndirectTensionPhotoPages(
       }
     }
     content.append(section);
-    if (start + pairsPerPage >= withPhotos.length) content.append(signatures);
-    page.append(pageHeading, content, footer.cloneNode(true));
-    document.body.append(page);
-    pages.push(page);
+    if (start + pairsPerPage >= withPhotos.length) content.append(pages.signatures);
   }
 
-  pages.forEach((page, index) => {
-    const number = page.querySelector('[data-report-page]');
-    if (number) number.textContent = (index + 1) + ' de ' + pages.length;
-  });
+  pages.number();
 }

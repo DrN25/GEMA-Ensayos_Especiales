@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Calculator, CircleAlert, Save } from 'lucide-react';
 import { summaryAssayPalette } from '../../config/summaryAssayPalette';
 import DirectShearWorkspace from './corteDirecto/DirectShearWorkspace';
 import TriaxialWorkspace from './triaxial/TriaxialWorkspace';
 import { getExample } from './examples';
+import type { RenderLaboratoryReport } from './proposalReportData';
+import { simpleLaboratoryReport } from './simpleLaboratoryReport';
 import { identifyIndirectTensionRows } from './indirectTensionPhotos';
 import ProposalReportPreview, { type ProposalReportContext } from './ProposalReportPreview';
 import {
@@ -137,7 +139,7 @@ function LaboratoryDraft({
   interval: [string, string];
   details: SharedHeaderDetails;
   onObservationsChange: (observations: string) => void;
-  renderReport: (observations: string, rows: readonly ProposalRow[]) => ReactNode;
+  renderReport: RenderLaboratoryReport;
 }) {
   const format = proposalFormat(lab, assay);
   const [header, setHeader] = useState<ProposalRow>(() => proposalDefaults(format.cabecera));
@@ -258,7 +260,11 @@ function LaboratoryDraft({
           <Save size={15} aria-hidden="true" /> Guardar en registro maestro
         </button>
       </div>
-      {renderReport(details.observations, rows)}
+      {renderReport(details.observations,
+        assay === 'TI' ? { indirectTensionRows: rows }
+          : assay === 'UCS' || assay === 'CE'
+            ? { sections: () => simpleLaboratoryReport(assay, format, header, rows, details.operator) }
+            : undefined)}
     </div>
   );
 }
@@ -300,7 +306,7 @@ export default function ProposalLaboratory({
 
   const code = [borehole?.trim().toUpperCase(), assay, sampleNumber.trim().toUpperCase()].filter(Boolean).join('-');
 
-  const renderReport = (notes: string, rows?: readonly ProposalRow[]) => assay ? (
+  const renderReport: RenderLaboratoryReport = (notes, content) => assay ? (
     <ProposalReportPreview key={assay} draft={{
       assay,
       code: borehole?.trim() && sampleNumber.trim() ? code : '',
@@ -312,7 +318,7 @@ export default function ProposalLaboratory({
       executionDate: date,
       lithologies,
       observations: notes,
-      indirectTensionRows: assay === 'TI' ? rows : undefined,
+      ...content,
     }} />
   ) : null;
 

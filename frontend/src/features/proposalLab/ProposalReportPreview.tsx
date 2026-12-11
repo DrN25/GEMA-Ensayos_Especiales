@@ -1,8 +1,10 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { FileText, X } from 'lucide-react';
 import { optimizePhoto } from '../reports/reportPhotos';
-import type { ProposalAssay, ProposalRow } from './formats';
+import type { ProposalAssay } from './formats';
 import { renderIndirectTensionResults } from './indirectTensionReport';
+import type { ProposalReportContent } from './proposalReportData';
+import laboratoryStyles from './reportTemplates/laboratorio.css?raw';
 import { appendIndirectTensionPhotoPages, indirectTensionSpecimens, specimenPhotoSource,
   type ReportSpecimen, type SpecimenPhotos } from './indirectTensionPhotos';
 import SpecimenPhotoFields, { type PhotoSelection } from './SpecimenPhotoFields';
@@ -12,7 +14,7 @@ import reportStyles from './reportTemplates/reporte-a4.css?raw';
 import signatureStyles from './reportTemplates/firmas.css?raw';
 import compactStyles from './reportTemplates/reporte-compacto.css?raw';
 import specimenPhotoStyles from './reportTemplates/fotos-probetas.css?raw';
-import laboratoryLogo from './reportTemplates/logo-laboratorio.jpeg?inline';
+import laboratoryLogo from '../../assets/logo-ensayos-especiales.jpeg?inline';
 
 export interface ProposalReportContext {
   borehole?: string;
@@ -24,7 +26,7 @@ export interface ProposalReportContext {
   };
 }
 
-interface ProposalReportDraft extends ProposalReportContext {
+interface ProposalReportDraft extends ProposalReportContext, ProposalReportContent {
   assay: ProposalAssay;
   code: string;
   from: string;
@@ -32,7 +34,6 @@ interface ProposalReportDraft extends ProposalReportContext {
   executionDate: string;
   lithologies: readonly string[];
   observations: string;
-  indirectTensionRows?: readonly ProposalRow[];
 }
 
 const reportTitles: Record<ProposalAssay, string> = {
@@ -94,6 +95,7 @@ function renderProposalReport(
 
   const styles = document.createElement('style');
   styles.textContent = [reportStyles, signatureStyles, compactStyles].join('\n');
+  if (draft.sections) styles.textContent += '\n' + laboratoryStyles;
   document.head.append(styles);
   document.querySelectorAll<HTMLElement>('[data-report-field]').forEach(element => {
     const field = element.dataset.reportField as keyof typeof fields;
@@ -118,6 +120,9 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
   const [photos, setPhotos] = useState<SpecimenPhotos>({});
   const [processing, setProcessing] = useState<PhotoSelection | null>(null);
   const [photoError, setPhotoError] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const request = useRef(0);
   const specimens = indirectTensionSpecimens(draft.indirectTensionRows ?? []);
 
   const specimenIds = new Set(specimens.map(specimen => specimen.id));
@@ -157,9 +162,33 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
     });
   }
 
-  function preview(event: FormEvent<HTMLFormElement>) {
+  async function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!processing) setHtml(renderProposalReport(draft, norm, method, specimens, photos));
+    if (processing || generating) return;
+    setReportError('');
+    const current = ++request.current;
+    setGenerating(true);
+    try {
+      let report = renderProposalReport(draft, norm, method, specimens, photos);
+      if (draft.sections) {
+        const { paginateLaboratoryReport } = await import('./renderLaboratoryReport');
+        report = await paginateLaboratoryReport(report, draft.sections());
+      }
+      if (request.current === current) setHtml(report);
+    } catch (error) {
+      if (request.current === current) {
+        setReportError(error instanceof Error ? error.message : 'No se pudo preparar la vista previa.');
+      }
+    } finally {
+      if (request.current === current) setGenerating(false);
+    }
+  }
+
+  function closePreview() {
+    request.current += 1;
+    setHtml('');
+    setReportError('');
+    setGenerating(false);
   }
 
   return (
@@ -170,7 +199,7 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
       <dialog
         ref={dialog}
         aria-labelledby={title}
-        onClose={() => setHtml('')}
+        onClose={closePreview}
         className="m-auto w-[calc(100%-1.5rem)] max-w-5xl overflow-hidden rounded-xl border border-navy-800 bg-navy-950 p-0 text-slate-100 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
       >
         <div className="flex max-h-[90dvh] flex-col">
@@ -200,10 +229,11 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
               <datalist id={methodsId}>
                 {methodOptions.map(option => <option key={option} value={option} />)}
               </datalist>
-              <button type="submit" disabled={Boolean(processing)} className={buttonClass + ' min-h-10 justify-self-start sm:justify-self-auto'}>
-                {html ? 'Actualizar vista previa' : 'Ver vista previa'}
+              <button type="submit" disabled={Boolean(processing) || generating} className={buttonClass + ' min-h-10 justify-self-start sm:justify-self-auto'}>
+                {generating ? 'Preparando…' : html ? 'Actualizar vista previa' : 'Ver vista previa'}
               </button>
             </div>
+            {reportError && <p role="alert" className="text-xs font-semibold text-rose-700 dark:text-rose-300">{reportError}</p>}
             {specimens.length > 0 && (
               <SpecimenPhotoFields specimens={specimens} photos={photos} processing={processing} error={photoError}
                 onSelect={(selection, file) => void selectPhoto(selection, file)} onRemove={removePhoto} />

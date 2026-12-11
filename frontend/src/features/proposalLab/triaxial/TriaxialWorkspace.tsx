@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import type { RenderLaboratoryReport } from '../proposalReportData';
 import {
   Activity,
   BarChart3,
@@ -27,6 +28,7 @@ import {
 } from '../proposalUtils';
 import { TxCurvesDeck, TxMohrCirclesChart, TxSigma1Sigma3Chart } from './TriaxialCharts';
 import TriaxialSummaryMode from './TriaxialSummaryMode';
+import { triaxialReport } from './triaxialReport';
 import {
   buildTxSummary,
   computeTxSecantConstants,
@@ -67,7 +69,7 @@ export interface TriaxialWorkspaceProps {
   project?: string;
   interval: [string, string];
   details: TriaxialSharedDetails;
-  renderReport: (observations: string) => ReactNode;
+  renderReport: RenderLaboratoryReport;
 }
 
 type TxTabId = 'probetas' | 'lecturas' | 'resultados' | 'exportacion';
@@ -512,7 +514,7 @@ export default function TriaxialWorkspace({
       </div>
 
       {registroMode === 'resumen' ? (
-        <TriaxialSummaryMode meta={summaryMeta} />
+        <TriaxialSummaryMode meta={summaryMeta} renderReport={renderReport} />
       ) : (
         <div className="space-y-4">
           <div role="tablist" aria-label="Secciones de Compresión Triaxial" className="grid grid-cols-2 gap-1 rounded-xl border border-navy-800 bg-navy-900/60 p-1 lg:grid-cols-4">
@@ -1373,7 +1375,33 @@ export default function TriaxialWorkspace({
           )}
         </div>
       )}
-      {renderReport(observacionesGenerales)}
+      {registroMode === 'lecturas' && renderReport(observacionesGenerales, {
+        sections: () => triaxialReport({
+          specimenFields: [
+            ['Operador', details.operator], ['Textura / alteración / anisotropía', textura],
+            ['Observaciones de preparación y ejecución', observacionesGenerales],
+          ],
+          readingFields: [
+            ['Origen', SOURCE_OPTIONS.find(option => option.id === readingSource)?.label],
+            ['Variable axial', TX_AXIAL_MODES[effectiveAxialMode].label],
+            ['Archivo', readingSource === 'importar' ? importedFile?.name : null],
+            ['Umbral σ1 (MPa)', sigma1ThresholdNum], ['Variación máxima σ3 (MPa)', maxSigma3VarNum],
+          ],
+          review: [
+            ['Observaciones QA/QC y respaldo', qaqcObservaciones], ['Revisión preliminar confirmada', qaqcConfirmado],
+            ['Lecturas procesadas', readings.length], ['Probetas', specimensRaw.length],
+          ],
+          specimens: specimensRaw, geometry: specimens, rawReadings: activeRawReadings, readings, results: summaryRows,
+          specimenError: specimenImportError || processedSpecimens.error, readingError: importError || processedReadings.error,
+          fit, fitError: fitResult.error, threshold: sigma1ThresholdNum,
+          elasticFields: secantResult.constants ? [
+            ['Probeta', activeSecantProbeta], ['Tiempo inicial (s)', resolvedT0], ['Tiempo final (s)', resolvedT1],
+            ['E secante (GPa)', secantResult.constants.eSecanteGPa], ['ν secante', secantResult.constants.nuSecante],
+            ['Incluir en JSON', includeElasticInExport],
+          ] : [],
+          elasticError: secantResult.error, warnings: qaWarnings,
+        }),
+      })}
     </div>
   );
 }

@@ -1,0 +1,59 @@
+.laboratorio-seccion {
+  margin: 2.5mm 0 2mm;
+  padding: 1.5mm 2mm;
+  border-bottom: .26mm solid #8ea4b7;
+  background: #eef3f7;
+  color: var(--azul);
+  font-size: 10pt;
+}
+
+.laboratorio-bloque, .laboratorio-grafico, .laboratorio-nota { margin: 2.5mm 0; break-inside: avoid; }
+.laboratorio-bloque h4, .laboratorio-grafico figcaption {
+  margin: 0 0 1.5mm;
+  color: var(--azul);
+  font-size: 8.8pt;
+  font-weight: 700;
+}
+
+.laboratorio-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border-top: .24mm solid #c9d4df;
+  border-left: .24mm solid #c9d4df;
+}
+
+.laboratorio-campos div {
+  display: grid;
+  grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+  border-right: .24mm solid #c9d4df;
+  border-bottom: .24mm solid #c9d4df;
+}
+
+.laboratorio-campos .laboratorio-campo-largo { grid-column: 1 / -1; grid-template-columns: 24fr 76fr; }
+
+.laboratorio-campos dt, .laboratorio-campos dd {
+  margin: 0;
+  padding: 1.3mm 1.6mm;
+  overflow-wrap: anywhere;
+  font-size: 8pt;
+}
+
+.laboratorio-campos dt { background: #eef3f7; font-weight: 700; }
+.laboratorio-campos dd { white-space: pre-wrap; }
+.laboratorio-nota { white-space: pre-wrap; color: #374d62; font-size: 8pt; overflow-wrap: anywhere; }
+.tabla-resultados.laboratorio-tabla { width: 100%; margin-top: 0; font-size: 7.5pt; }
+.laboratorio-tabla th, .laboratorio-tabla td { height: auto; padding: 1mm .8mm; }
+.laboratorio-tabla td { font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.laboratorio-grafico { --navy-950: 255, 255, 255; padding: 2mm; border: .24mm solid #c9d4df; }
+.laboratorio-grafico figcaption { text-align: center; }
+.laboratorio-grafico svg { display: block; width: 100%; height: 78mm; margin: auto; }
+.laboratorio-grafico svg text { font-family: Arial, sans-serif; font-size: 11px; }
+.laboratorio-grafico svg .stroke-navy-800 { stroke: #9dafbf; }
+.laboratorio-grafico svg [class~="stroke-slate-400/50"] { stroke: #697f93; }
+.laboratorio-grafico svg .fill-slate-400 { fill: #40566b; }
+.laboratorio-grafico svg .fill-slate-100 { fill: #112d46; }
+.laboratorio-grafico ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 1mm 3mm; margin: 1mm 0 0; padding: 0; list-style: none; }
+.laboratorio-grafico li { display: flex; align-items: center; gap: 1mm; font-size: 7.5pt; }
+.laboratorio-grafico li span { width: 2mm; height: 2mm; border-radius: 50%; }

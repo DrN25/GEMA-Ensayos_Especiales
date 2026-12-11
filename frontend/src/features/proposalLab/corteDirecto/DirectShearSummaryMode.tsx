@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import type { RenderLaboratoryReport } from '../proposalReportData';
+import { directShearSummaryReport } from './directShearReport';
 import { CircleAlert, Download, FileSpreadsheet, FlaskConical, Plus, Trash2, Upload } from 'lucide-react';
 import { CD_STRENGTH_CONDITION_OPTIONS } from '../catalogs';
 import { ProposalField } from '../ProposalTable';
@@ -29,7 +31,10 @@ export interface SummaryContextMeta {
   laboratorio: string;
 }
 
-export default function DirectShearSummaryMode({ meta }: { meta: SummaryContextMeta }) {
+export default function DirectShearSummaryMode({ meta, renderReport }: {
+  meta: SummaryContextMeta;
+  renderReport: RenderLaboratoryReport;
+}) {
   const [useExample, setUseExample] = useState(true);
   const [rows, setRows] = useState<RawSummaryStageRow[]>(EXAMPLE_SUMMARY_REPORT);
   const [condition, setCondition] = useState<string>('No identificada');
@@ -379,6 +384,17 @@ export default function DirectShearSummaryMode({ meta }: { meta: SummaryContextM
           </button>
         </div>
       </section>
+      {renderReport(revisionNote, {
+        sections: () => directShearSummaryReport({
+          condition,
+          fields: [
+            ['Operador', meta.operador], ['Origen', useExample ? 'Ejemplo de informe' : 'Resumen capturado'],
+            ['Condición de resistencia', condition], ['Cohesión reportada (MPa)', refC], ['Fricción reportada (°)', refPhi],
+            ['Tolerancia c (MPa)', tolC], ['Tolerancia φ (°)', tolPhi], ['Error de importación', importError],
+          ],
+          review: [['Responsable de revisión', revisor], ['Justificación', revisionNote], ['Revisión confirmada', confirmed]],
+        }, evalResult, mohrPoints),
+      })}
     </div>
   );
 }

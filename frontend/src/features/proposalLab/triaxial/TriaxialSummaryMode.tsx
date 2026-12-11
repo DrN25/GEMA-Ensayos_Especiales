@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import type { RenderLaboratoryReport } from '../proposalReportData';
+import { triaxialSummaryReport } from './triaxialReport';
 import {
   CheckCircle2,
   CircleAlert,
@@ -41,7 +43,10 @@ export interface TxSummaryContextMeta {
 
 const TX_SUMMARY_IMPORT_COLS = ['probeta', 'sigma3_MPa', 'sigma1_MPa', 'incluir'] as const;
 
-export default function TriaxialSummaryMode({ meta }: { meta: TxSummaryContextMeta }) {
+export default function TriaxialSummaryMode({ meta, renderReport }: {
+  meta: TxSummaryContextMeta;
+  renderReport: RenderLaboratoryReport;
+}) {
   const [useExample, setUseExample] = useState(true);
   const [rows, setRows] = useState<RawTxDirectSummaryRow[]>(EXAMPLE_TX_SUMMARY_REPORT);
   const [importError, setImportError] = useState<string | null>(null);
@@ -382,6 +387,14 @@ export default function TriaxialSummaryMode({ meta }: { meta: TxSummaryContextMe
           </button>
         </div>
       </section>
+      {renderReport(revisionNote, {
+        sections: () => triaxialSummaryReport([
+          ['Operador', meta.operador], ['Origen', useExample ? 'Ejemplo de informe' : 'Resumen capturado'],
+          ['Error de importación', importError],
+        ], rows, summaryRows, fit, warnings, [
+          ['Responsable de revisión', revisor], ['Justificación', revisionNote], ['Revisión confirmada', confirmed],
+        ]),
+      })}
     </div>
   );
 }

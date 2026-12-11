@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import type { RenderLaboratoryReport } from '../proposalReportData';
 import {
   Activity,
   BarChart3,
@@ -39,6 +40,7 @@ import {
 } from '../proposalUtils';
 import { MohrCoulombChart, StageCurvesDeck, type MohrPointItem } from './DirectShearCharts';
 import DirectShearSummaryMode from './DirectShearSummaryMode';
+import { directShearReport } from './directShearReport';
 import {
   buildStageSummaries,
   downloadCsvFile,
@@ -79,7 +81,7 @@ export interface DirectShearWorkspaceProps {
   project?: string;
   interval: [string, string];
   details: DirectShearSharedDetails;
-  renderReport: (observations: string) => ReactNode;
+  renderReport: RenderLaboratoryReport;
 }
 
 type CdTabId = 'probeta' | 'lecturas' | 'resultados' | 'exportacion';
@@ -410,7 +412,7 @@ export default function DirectShearWorkspace({
       </div>
 
       {registroMode === 'resumen' ? (
-        <DirectShearSummaryMode meta={summaryMeta} />
+        <DirectShearSummaryMode meta={summaryMeta} renderReport={renderReport} />
       ) : (
         <div className="space-y-4">
           <div role="tablist" aria-label="Secciones de Corte Directo" className="grid grid-cols-2 gap-1 rounded-xl border border-navy-800 bg-navy-900/60 p-1 lg:grid-cols-4">
@@ -1299,7 +1301,36 @@ export default function DirectShearWorkspace({
           )}
         </div>
       )}
-      {renderReport(observacionesCorte)}
+      {registroMode === 'lecturas' && renderReport(observacionesCorte, {
+        sections: () => directShearReport({
+          specimen: [
+            ['Operador', details.operator], ['Modelo', modelo], ['Serie / identificación', serie],
+            ['Método', metodo], ['Humedad', humedad], ['Control normal', controlNormal],
+            ['Diámetro (mm)', diametroMm], ['Longitud (mm)', longitudMm], ['Área de corte inicial (mm²)', areaInicialMm2],
+            ['Tratamiento de área', areaMode === 'fija' ? 'Área fija' : 'Área por lectura'],
+            ['Método / justificación de área', metodoArea], ['Estructura', estructura],
+            ['Rugosidad', rugosidad], ['JRC', jrc], ['Tipo de relleno', rellenoTipo],
+            ['Espesor del relleno (mm)', rellenoEspesorMm], ['Cementación', cementacion], ['Alteración', alteracion],
+            ['Observaciones, orientación y dirección de corte', observacionesCorte],
+          ],
+          configuration: [
+            ['Velocidad de corte (mm/min)', velocidadCorte], ['Método / referencia de ensayo', metodoEnsayo],
+            ['Origen', { ejemplo_informe: 'Ejemplo de informe', manual: 'Registro manual',
+              importar: 'Archivo importado', sintetico: 'Demostración sintética' }[readingSource]],
+            ['Unidades de entrada', effectiveUnits === 'esfuerzos' ? 'Esfuerzos (MPa)' : 'Cargas (kN)'],
+            ['Tratamiento de área en lecturas', effectiveAreaTreatment === 'fija' ? 'Área fija' : 'Área por lectura'],
+            ['Archivo', readingSource === 'importar' ? importedFile?.name : null],
+            ['Umbral de corte (MPa)', thresholdNumber],
+          ],
+          review: [
+            ['Observaciones QA/QC y exclusiones', qaqcObservaciones], ['Revisión preliminar confirmada', qaqcConfirmado],
+            ['Lecturas procesadas', readings.length], ['Etapas', stageSummaries.length],
+          ],
+          readings, original: activeRawRows, error: importError || processedResult.error,
+          loads: effectiveUnits === 'cargas', threshold: thresholdNumber, stages: stageSummaries,
+          windows: residualWindows, peaks: mohrPoints, peakFit, residualFit, alerts: technicalAlerts,
+        }),
+      })}
     </div>
   );
 }

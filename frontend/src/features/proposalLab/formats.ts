@@ -136,7 +136,7 @@ export function proposalFormat(lab: ProposalLab, assay: ProposalAssay): Proposal
   const uniaxial = formats[lab].UCS;
   return {
     ...uniaxial,
-    titulo: uniaxial.titulo.replace('compresión uniaxial', 'constantes elásticas'),
+    titulo: uniaxial.titulo.replace(/compresión uniaxial/i, 'Constantes elásticas'),
     notas: uniaxial.notas + ' Para CE son obligatorios E y ν.',
   };
 }

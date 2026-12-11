@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import EnsayosLogo from './EnsayosLogo';
 import {
   LayoutDashboard,
   Database,
@@ -19,7 +20,6 @@ import {
   Moon,
   Users,
   X,
-  Cylinder,
   type LucideIcon
 } from 'lucide-react';
 
@@ -128,9 +128,7 @@ export default function Sidebar({
               onClick={() => handleSelectTab('dashboard')}
               className="flex items-center gap-2.5 cursor-pointer group min-w-0"
             >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 via-indigo-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-sky-500/20 group-hover:scale-105 transition-transform shrink-0">
-                <Cylinder className="w-5 h-5 text-white" />
-              </div>
+              <EnsayosLogo className="h-9 w-9 rounded-xl shadow-sm transition-transform group-hover:scale-105" />
               <h1 className="min-w-0 uppercase leading-none">
                 <span className="block font-black text-xs tracking-widest text-slate-100">
                   Ensayos
