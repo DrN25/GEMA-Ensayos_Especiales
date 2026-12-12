@@ -4,12 +4,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Unicode, UnicodeText, delete, insert, select, update
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Unicode, UnicodeText, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.database import SessionLocal
 from app.models import RegistroMaestro
+from app.services.assay_identity import assay_sample_key, nonblank_text
 from .engine import Audit, ROW_FIELDS, VERSION
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,7 @@ def status(db):
     for run in db.scalars(select(AuditRun)):
         if run.lugar == "actual":
             current = {"id": run.id, "version": run.version, "inicio": iso(run.inicio), "fin": iso(run.fin),
-                       **json.loads(run.resumen)}
+                       **json.loads(run.resumen), "requiere_actualizacion": run.version != VERSION}
         else:
             state = "fallido" if run.estado == "fallido" or run.vence <= now() else "ejecutando"
             attempt = {"id": run.id, "estado": state, "inicio": iso(run.inicio)}
@@ -137,22 +138,32 @@ def fail(factory, run_id):
 def process(run_id, factory=SessionLocal):
     audit = Audit()
     pending = []
+    total_assays = 0
+    maestro = RegistroMaestro
     try:
-        query = select(*(getattr(RegistroMaestro, name) for name in ROW_FIELDS)).order_by(RegistroMaestro.idd)
-        with factory() as source, source.execute(query.execution_options(yield_per=BATCH_SIZE)) as result:
-            for rows in result.mappings().partitions(BATCH_SIZE):
-                for row in rows:
-                    for item in audit.observe(row):
-                        pending.append(item)
-                        if len(pending) >= BATCH_SIZE:
-                            flush(factory, run_id, pending)
-                flush(factory, run_id, pending)
+        with factory() as source:
+            code = maestro.codigo_muestra
+            key = assay_sample_key(source, code, nonblank_text(maestro.tipo_ensayo))
+            # Use the SQL identity and collation of Resumen within the audit read.
+            count = (select(func.count(key.distinct())).select_from(maestro)
+                     .where(nonblank_text(code).is_not(None)).correlate(None).scalar_subquery())
+            query = select(*(getattr(maestro, name) for name in ROW_FIELDS), count.label("total_ensayos"))
+            query = query.order_by(maestro.idd).execution_options(yield_per=BATCH_SIZE)
+            with source.execute(query) as result:
+                for rows in result.mappings().partitions(BATCH_SIZE):
+                    total_assays = rows[0]["total_ensayos"]
+                    for row in rows:
+                        for item in audit.observe(row):
+                            pending.append(item)
+                            if len(pending) >= BATCH_SIZE:
+                                flush(factory, run_id, pending)
+                    flush(factory, run_id, pending)
         for item in audit.finish_groups():
             pending.append(item)
             if len(pending) >= BATCH_SIZE:
                 flush(factory, run_id, pending)
         flush(factory, run_id, pending)
-        publish(factory, run_id, audit.summary())
+        publish(factory, run_id, audit.summary(total_assays))
     except ExecutionLost:
         logger.info("Una ejecución de auditoría dejó de estar vigente.")
     except Exception:

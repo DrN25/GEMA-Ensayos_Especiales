@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.assay_audit import engine, router, store
 from app.models import RegistroMaestro
+from app.routers.ensayos import get_ensayos_summary
 
 
 def row(idd=1, tipo_ensayo="UCS", codigo_muestra="DH-01-UCS-M01", **values):
@@ -21,18 +22,17 @@ def evaluate(rows):
     audit = engine.Audit()
     findings = [item for source in rows for item in audit.observe(source)]
     findings.extend(audit.finish_groups())
-    summary = audit.summary()
+    summary = audit.summary(total_assays=0)
     return summary, {item["id"]: item for item in summary["controles"]}, findings
 
 
-def test_codes_and_missing_measurements_are_counted_at_the_right_level():
+def test_rows_with_missing_codes_and_measurements_are_evaluated():
     summary, controls, _ = evaluate([
         row(codigo_muestra="DH—01-UCS-M01(A)", ucs_diametro=5),
         row(2, codigo_muestra="DH-01-UCS-M01A", ucs_diametro=9),
         row(3, codigo_muestra=None),
         row(4, tipo_ensayo="Tracción indirecta", codigo_muestra="DH-01-TR-M01"),
     ])
-    assert summary["ensayos_totales"] == 2
     assert summary["corridas_evaluadas"] == 4
     assert controls["ID-01"]["estado"] == "Pendiente"
     assert controls["ID-01"]["hallazgos"] == 0
@@ -67,9 +67,8 @@ def cd(idd, x, y, **values):
 
 
 def test_direct_shear_groups_by_context_and_checks_sequence_in_idd_order():
-    summary, controls, findings = evaluate([cd(8, 0.4, 0.5), cd(4, 0.1, 0.2), cd(6, 0.2, 0.3),
-                                            cd(9, 0.6, 0.7, anio=2024)])
-    assert summary["ensayos_totales"] == 1
+    _, controls, findings = evaluate([cd(8, 0.4, 0.5), cd(4, 0.1, 0.2), cd(6, 0.2, 0.3),
+                                      cd(9, 0.6, 0.7, anio=2024)])
     assert controls["CD-06"]["hallazgos"] == 0
     assert controls["CD-06"]["pendientes"] == 1
     fit = next(f for f in findings if f["control"] == "CD-08" and f["estado"] == "Referencia")
@@ -86,17 +85,16 @@ def tx(idd, suffix, x, **values):
                triaxial_angulo_friccion=25, triaxial_rotura="I", **values)
 
 
-def test_triaxial_lettered_stages_count_as_one_assay_and_keep_original_codes():
+def test_triaxial_controls_keep_lettered_stages_and_original_codes():
     stages = [tx(1, "(A)", 0), tx(2, "B", 3), tx(3, "C", 6)]
     summary, controls, findings = evaluate(stages)
-    assert (summary["ensayos_totales"], summary["corridas_evaluadas"]) == (1, 3)
+    assert summary["corridas_evaluadas"] == 3
     assert controls["TX-06"]["estado"] == "Conforme"
     assert controls["TX-03"]["estado"] == "Conforme"
     mc = next(f for f in findings if f["control"] == "TX-07")
     assert mc["estado"] == "Referencia"
     assert [item["codigo"] for item in mc["evidencia"]["corridas"]] == [s["codigo_muestra"] for s in stages]
-    grouped, checks, _ = evaluate(stages + [tx(4, "", 0), tx(5, "A", 0, laboratorio="UNI")])
-    assert grouped["ensayos_totales"] == 3
+    _, checks, _ = evaluate(stages + [tx(4, "", 0), tx(5, "A", 0, laboratorio="UNI")])
     assert checks["TX-08"]["hallazgos"] == 2
 
 
@@ -114,6 +112,38 @@ def sessions():
         yield sessionmaker(db)
     finally:
         db.dispose()
+
+
+def test_published_total_matches_summary_with_triaxial_groups_and_blank_codes(sessions):
+    entries = [
+        tx(1, "", 0), tx(2, "A", 3), tx(3, "B", 6, laboratorio="UNI", anio=2024),
+        row(4, "TX", "DH-01-TRX-M02A", laboratorio=None),
+        row(5, "Compresión triaxial", "DH-01-TRX-M02B"),
+        row(6, "UCS", "DH-01-TX-M03A"), row(7, "UCS", "DH-01-TX-M03B"),
+        row(8, codigo_muestra="   "), row(9, codigo_muestra=None),
+    ]
+    with sessions.begin() as db:
+        db.add_all(RegistroMaestro(**entry) for entry in entries)
+    with sessions() as db:
+        run_id = store.start(db)
+    store.process(run_id, sessions)
+    with sessions() as db:
+        result = store.status(db)["resultado"]
+        assert result["ensayos_totales"] == get_ensayos_summary(db)["total_ensayos"] == 4
+        assert result["corridas_evaluadas"] == len(entries)
+        assert not result["requiere_actualizacion"]
+        db.get(store.AuditRun, run_id).version = "2026-11-v1"
+        db.commit()
+        assert store.status(db)["resultado"]["requiere_actualizacion"]
+
+
+def test_empty_register_publishes_zero_assays_and_rows(sessions):
+    with sessions() as db:
+        run_id = store.start(db)
+    store.process(run_id, sessions)
+    with sessions() as db:
+        result = store.status(db)["resultado"]
+        assert (result["ensayos_totales"], result["corridas_evaluadas"]) == (0, 0)
 
 
 def test_snapshot_survives_failed_attempt_and_replaces_old_details(sessions):

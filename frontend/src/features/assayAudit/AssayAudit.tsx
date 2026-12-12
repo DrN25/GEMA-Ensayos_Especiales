@@ -17,6 +17,7 @@ type Control = {
 };
 type Result = {
   id: string; version: string; fin: string; ensayos_totales: number; corridas_evaluadas: number;
+  requiere_actualizacion?: boolean;
   controles_tecnicos: number; controles_conformes: number; controles_con_hallazgos: number; controles: Control[];
 };
 type Execution = { id: string; estado: 'ejecutando' | 'fallido' };
@@ -60,7 +61,9 @@ function displayValue(value: unknown): string {
 
 const noFilters = { anio: '', laboratorio: '', tipo: '', estado: '' };
 
-function DetailView({ control, resultId, onBack }: { control: Control; resultId: string; onBack: () => void }) {
+function DetailView({ control, resultId, refresh, onRefresh, onBack }: {
+  control: Control; resultId: string; refresh: number; onRefresh: () => void; onBack: () => void;
+}) {
   const { authFetch } = useAuth();
   const [draft, setDraft] = useState(noFilters);
   const [filters, setFilters] = useState(noFilters);
@@ -88,7 +91,7 @@ function DetailView({ control, resultId, onBack }: { control: Control; resultId:
       }
     })();
     return () => abort.abort();
-  }, [authFetch, control.id, filters, page, resultId]);
+  }, [authFetch, control.id, filters, page, refresh, resultId]);
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limite)) : 1;
   return (
@@ -137,7 +140,10 @@ function DetailView({ control, resultId, onBack }: { control: Control; resultId:
         </div>
       </form>
 
-      {error && <p role="alert" className="p-4 text-sm text-rose-700 dark:text-rose-200">{error}</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-rose-700 dark:text-rose-200">
+        <span>{error}</span>
+        <button type="button" onClick={onRefresh} className={secondary}>Actualizar vista</button>
+      </div>}
       {!error && !data && <p role="status" className="p-4 text-sm text-slate-400">Cargando detalle…</p>}
       {data && data.items.length === 0 && <p className="p-4 text-sm text-slate-400">No hay hallazgos, pendientes ni valores de referencia para los filtros elegidos.</p>}
       {!!data?.items.length && (
@@ -256,6 +262,7 @@ export default function AssayAudit() {
   const result = view?.resultado;
   const active = starting || view?.ejecucion?.estado === 'ejecutando';
   const control = result?.controles.find(item => item.id === selected);
+  const refreshView = () => setRefresh(value => value + 1);
   return (
     <section className="mx-auto max-w-[1500px] space-y-4 text-slate-100">
       <header className={panel + ' flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5'}>
@@ -275,16 +282,23 @@ export default function AssayAudit() {
       </header>
 
       {error && <div role="alert" className={panel + ' flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-rose-700 dark:text-rose-200'}>
-        <span>{error}</span><button type="button" className={secondary} onClick={() => setRefresh(value => value + 1)}>Actualizar vista</button>
+        <span>{error}</span><button type="button" className={secondary} onClick={refreshView}>Actualizar vista</button>
       </div>}
       {active && <p role="status" className={panel + ' px-4 py-3 text-sm'}>{result ? 'Se muestra el resultado anterior mientras termina la revisión.' : 'Se está evaluando el Registro Maestro.'}</p>}
       {view?.ejecucion?.estado === 'fallido' && <p role="alert" className={panel + ' px-4 py-3 text-sm text-amber-900 dark:text-amber-200'}>La última ejecución se interrumpió. Puedes ejecutarla nuevamente.</p>}
+      {result?.requiere_actualizacion && !active && (
+        <p role="status" className={panel + ' px-4 py-3 text-sm text-amber-900 dark:text-amber-200'}>
+          Ejecuta la revisión para actualizar el total de ensayos con el criterio de Resumen.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {cards.map(({ key, label, icon: Icon, tone }) => (
           <div key={key} className={panel + ' flex items-center gap-3 px-4 py-3.5'}>
             <span className={'grid h-9 w-9 shrink-0 place-items-center rounded-lg ' + tone}><Icon size={17} aria-hidden="true" /></span>
-            <div><p className="text-xs font-bold text-slate-400">{label}</p><p className="text-xl font-black tabular-nums">{result ? numeric.format(result[key]) : '—'}</p></div>
+            <div><p className="text-xs font-bold text-slate-400">{label}</p><p className="text-xl font-black tabular-nums">
+              {result && !(key === 'ensayos_totales' && result.requiere_actualizacion) ? numeric.format(result[key]) : '—'}
+            </p></div>
           </div>
         ))}
       </div>
@@ -295,6 +309,7 @@ export default function AssayAudit() {
       {result && !control && <AuditCharts controls={result.controles} />}
       {control && result ? (
         <DetailView key={result.id + control.id} control={control} resultId={result.id}
+          refresh={refresh} onRefresh={refreshView}
           onBack={() => { setSelected(null); window.requestAnimationFrame(() => tableHeading.current?.focus()); }} />
       ) : result && (
         <section className={panel + ' overflow-hidden'}>

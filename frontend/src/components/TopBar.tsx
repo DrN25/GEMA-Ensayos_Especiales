@@ -47,9 +47,7 @@ const MODULE_LABELS: Record<string, string> = {
   triaxial: 'Compresión Triaxial',
   propiedades: 'Propiedades Físicas',
   proyectos: 'Proyectos y Canteras',
-  revision_excel: 'Revisión de Excel',
-  carga_revision: 'Carga para Revisión',
-  auditoria_ensayos: 'Revisión de Ensayos',
+  revision: 'Revisión',
   reportes: 'Reportes'
 };
 
@@ -76,7 +74,7 @@ export default function TopBar({
   const isTestModule = testModules.includes(currentTab);
   const isRegistration = currentTab === 'registro_ensayos' || currentTab === 'propuesta_registro';
   const isUsersPage = currentTab === 'usuarios';
-  const isQualityControl = currentTab === 'revision_excel' || currentTab === 'auditoria_ensayos' || currentTab === 'carga_revision';
+  const isQualityControl = currentTab === 'revision';
   const isVerification = currentTab === 'verificar_ensayo';
   const isModified = !isQualityControl && !isUsersPage && !isRegistration && !isVerification && checkModuleModified(currentTab);
 

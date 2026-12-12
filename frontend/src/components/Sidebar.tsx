@@ -6,8 +6,6 @@ import {
   ClipboardCheck,
   Search,
   FileText,
-  FileSpreadsheet,
-  FileUp,
   ListFilter,
   FlaskConical,
   Activity,
@@ -81,9 +79,7 @@ export default function Sidebar({
     {
       category: 'CONTROL DE CALIDAD',
       items: [
-        { id: 'auditoria_ensayos', label: 'Revisión de Ensayos', icon: ClipboardCheck },
-        { id: 'revision_excel', label: 'Revisión de Excel', icon: FileSpreadsheet },
-        { id: 'carga_revision', label: 'Carga para Revisión', icon: FileUp }
+        { id: 'revision', label: 'Revisión', icon: ClipboardCheck },
       ]
     },
     ...(canManageUsers ? [{ category: 'ADMINISTRACIÓN', items: [{ id: 'usuarios', label: 'Gestión de usuarios', icon: Users }] }] : []),

@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import groupby
 
-VERSION = "2026-11-v1"
+VERSION = "2026-12-v2"
 EPSILON = 1e-9
 REVIEW, PENDING, PASS, REFERENCE = "Revisar", "Pendiente", "Conforme", "Referencia"
 TYPES = {
@@ -292,7 +292,6 @@ def triaxial(stages, lab, mixed):
 class Audit:
     def __init__(self):
         self.counts = defaultdict(Counter)
-        self.ids = set()
         self.rows = 0
         self.groups = defaultdict(list)
 
@@ -316,8 +315,6 @@ class Audit:
         match = TX_STAGE.fullmatch(code) if kind == "TX" and identified else None
         base = match[1] if match else code
         context = (year, lab, hole, kind, base)
-        if code:
-            self.ids.add(context if match else (code,))
         if kind in ("CD", "TX"):
             # A unique sentinel prevents incomplete identities from pooling measurements.
             key = (*context, bool(match), None if identified else row["idd"])
@@ -339,7 +336,7 @@ class Audit:
             refs = [{"idd": s.idd, "codigo": s.code} for s in stages]
             yield from self.details(checks, code, hole, year, lab, kind, refs)
 
-    def summary(self):
+    def summary(self, total_assays):
         rows = []
         for index, (control, title, description) in enumerate(CONTROLS, 1):
             counts = self.counts[control]
@@ -348,6 +345,6 @@ class Audit:
                          "titulo": title, "descripcion": description, "unidad": "Ensayo" if control in GROUP_CONTROLS else "Corrida",
                          "estado": status, "hallazgos": counts[REVIEW], "pendientes": counts[PENDING],
                          "evaluados": counts[REVIEW] + counts[PASS]})
-        return {"ensayos_totales": len(self.ids), "corridas_evaluadas": self.rows, "controles_tecnicos": len(rows),
+        return {"ensayos_totales": total_assays, "corridas_evaluadas": self.rows, "controles_tecnicos": len(rows),
                 "controles_conformes": sum(row["estado"] == PASS for row in rows),
                 "controles_con_hallazgos": sum(row["estado"] == REVIEW for row in rows), "controles": rows}

@@ -229,7 +229,7 @@ def get_ensayos_summary(
     identified = db.query(
         _summary_sample_key(db, code, kind).label("codigo"), kind.label("tipo"),
         maestro.idd, maestro.campana, maestro.laboratorio,
-    ).filter(code.isnot(None), func.ltrim(func.rtrim(code)) != "")
+    ).filter(_nonblank_text(code).is_not(None))
     if proyecto is not None:
         project_name = func.lower(func.ltrim(func.rtrim(maestro.proyecto)))
         identified = identified.filter(project_name.in_(_SUMMARY_PROJECT_ALIASES[proyecto]))
