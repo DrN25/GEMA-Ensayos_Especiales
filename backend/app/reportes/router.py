@@ -23,7 +23,9 @@ from app.database import get_db
 from app.models import RegistroMaestro
 from app.reportes.plantillas.comunes.preparar_campos import NOMBRES_PROYECTO, preparar_campos
 from app.reportes import images
-from app.reportes.image_storage import BLOCK_SIZE, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
+from app.reportes.image_storage import (
+    BLOCK_SIZE, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, photographs_enabled, require_photographs,
+)
 from app.reportes.charts import prepare_direct_shear_chart, prepare_triaxial_charts
 from app.services.assay_identity import ASSAY_SERIES, assay_sample_key, classified_assay_type, nonblank_text
 
@@ -269,6 +271,7 @@ async def upload_image(request: Request, codigo_muestra: str = Query(min_length=
                        db: Session = Depends(get_db), user: User | TestUser = Depends(work_user),
                        sondaje: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
                        tipo_clave: Annotated[str | None, Query(min_length=1, max_length=100)] = None):
+    require_photographs()
     if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'image/jpeg':
         raise HTTPException(415, 'La fotografía optimizada debe enviarse como image/jpeg.')
     length = request.headers.get('content-length')
@@ -296,6 +299,7 @@ async def upload_image(request: Request, codigo_muestra: str = Query(min_length=
 
 @router.get('/imagenes/{image_id}')
 def get_image(image_id: UUID, db: Session = Depends(get_db), user: User | TestUser = Depends(work_user)):
+    require_photographs()
     if not _photo_transfers.acquire(blocking=False):
         raise HTTPException(429, 'Hay otras fotografías procesándose. Reintenta en unos momentos.', headers={'Retry-After': '2'})
     try:
@@ -304,8 +308,8 @@ def get_image(image_id: UUID, db: Session = Depends(get_db), user: User | TestUs
         else:
             stream, size = images.download_image(db, image_id)
     finally:
-        # The Drive transfer is complete; slow/disconnected browser clients must
-        # not keep the network semaphore acquired.
+        # File verification already finished. Slow browser clients must not
+        # occupy a verification slot while consuming the response.
         _photo_transfers.release()
 
     def chunks():
@@ -455,7 +459,7 @@ def sample(codigo_muestra: str = Query(min_length=1, max_length=150), db: Sessio
         "datos": data["contexto"]["datos"],
         "tipo_ensayo": data["contexto"]["tipo_ensayo"],
         "corridas": len(data["corridas"]),
-        "fotografias_habilitadas": bool(report_format.photo_folder),
+        "fotografias_habilitadas": bool(report_format.photo_folder) and photographs_enabled(),
     }
 
 
@@ -464,8 +468,9 @@ def preview(emission: PreviewEmission, db: Session = Depends(get_db), user: User
     data, report_format = snapshot(db, emission)
     local = getattr(emission, 'fotografias_locales', {})
     if emission.imagenes:
-        raise HTTPException(422, 'La vista previa usa fotografías locales, sin cargas a Drive.')
+        raise HTTPException(422, 'La vista previa usa las fotografías seleccionadas en el navegador.')
     if local:
+        require_photographs()
         if not report_format.photo_folder:
             raise HTTPException(422, 'Este tipo de ensayo todavía no admite fotografías.')
         if set(local) != {'antes', 'despues'}:
@@ -491,6 +496,8 @@ def document(report: Report, html: str | None = None) -> dict:
 
 @router.post("", status_code=201)
 def save(emission: SaveEmission, db: Session = Depends(get_db), user: User | TestUser = Depends(work_user)):
+    if emission.imagenes:
+        require_photographs()
     key = str(emission.solicitud_id)
 
     def previous():

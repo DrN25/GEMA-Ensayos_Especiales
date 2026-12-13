@@ -9,11 +9,11 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
       MALLOC_ARENA_MAX: "2"
+      REPORT_PHOTO_STORAGE: "disabled"
     ports:
       - "127.0.0.1:8002:8002"
     volumes:
       - ./backend/uploads:/app/uploads
-      - ./backend/.secrets:/etc/secrets:ro
     networks:
       - default
       - gema_proxy

@@ -4,6 +4,7 @@ venv
 .env
 .pytest_cache
 uploads
+datos/reportes
 
 
 .venv

@@ -66,7 +66,7 @@ export async function uploadReportPhoto(photo: ReportPhoto, position: PhotoPosit
   const params = new URLSearchParams({ codigo_muestra: code, posicion: position, solicitud_id: requestId });
   if (scope?.sondaje) params.set('sondaje', scope.sondaje);
   if (scope?.tipo_clave) params.set('tipo_clave', scope.tipo_clave);
-  // Only called by Guardar reporte. Google credentials never reach the browser.
+  // Only called by Guardar reporte.
   const result = await request('/imagenes/cargas?' + params, {
     method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: photo.blob,
   });
@@ -88,7 +88,7 @@ export async function embedReportPhotos(html: string, load?: (path: string) => P
     if (!blob) {
       if (path === localPath || !load) throw new Error('Selecciona nuevamente las fotografías para ver la vista previa.');
       const response = await load(path);
-      if (!response.ok) throw new Error('No se pudo recuperar una fotografía desde Google Drive. Reintenta desde el historial.');
+      if (!response.ok) throw new Error('No se pudo recuperar una fotografía. Comprueba que el archivo esté disponible en la carpeta local de reportes.');
       const length = Number(response.headers.get('Content-Length') || 0);
       if (length > MAX_PHOTO_BYTES) throw new Error('La fotografía supera el tamaño permitido.');
       blob = await response.blob();

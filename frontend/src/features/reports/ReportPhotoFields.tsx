@@ -58,7 +58,7 @@ export default function ReportPhotos({ photos, disabled, onChange, onProcessing 
   }
   return <fieldset className="space-y-3 rounded-xl border border-navy-800 px-4 pb-4 pt-2">
     <legend className="px-2"><span className="flex items-center gap-2 text-sm font-bold"><Camera size={17} className="text-sky-600 dark:text-sky-400" /> Registro fotográfico · Opcional</span></legend>
-    <p className="text-xs text-slate-400">Puedes emitir sin fotografías. Si las agregas, selecciona Antes y Después, ambas verticales o ambas horizontales. Se admiten archivos JPEG o PNG de hasta 10 MiB. Al guardar el reporte, Google Drive recibe las fotos en JPEG con hasta {MAX_PHOTO_SIDE} px en el lado mayor y 1 MiB por foto.</p>
+    <p className="text-xs text-slate-400">Puedes emitir sin fotografías. Si las agregas, selecciona Antes y Después, ambas verticales o ambas horizontales. Se admiten archivos JPEG o PNG de hasta 10 MiB. Al guardar el reporte, las fotos se guardan en esta computadora como JPEG de hasta {MAX_PHOTO_SIDE} px en el lado mayor y 1 MiB por foto.</p>
     <div className="grid gap-4 sm:grid-cols-2">{(['antes', 'despues'] as const).map(position => <PhotoCard key={position}
       position={position} photo={photos[position]} disabled={disabled || Boolean(processing)} processing={processing === position}
       onSelect={file => void select(position, file)} onRemove={() => { const next = { ...photos }; delete next[position]; onChange(next); }} />)}</div>

@@ -1,4 +1,4 @@
-"""Image metadata in SQL; optimized files in private Google Drive folders."""
+"""Image metadata in SQL; optimized files in private local folders."""
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
 
@@ -7,7 +7,7 @@ from sqlalchemy import DateTime, Integer, String, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.reportes.image_storage import inspect_jpeg, photo_filename, storage
+from app.reportes.image_storage import PHOTO_FOLDERS, LocalImageStorage, inspect_jpeg, photo_filename, storage
 
 
 class ImageBase(DeclarativeBase):
@@ -22,8 +22,8 @@ class ReportImage(ImageBase):
     posicion: Mapped[str] = mapped_column(String(10))
     usuario_id: Mapped[int] = mapped_column(Integer)
     id_reporte: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    proveedor: Mapped[str] = mapped_column(String(20), default='google_drive')
-    # Keep the existing schema: bucket = assay folder ID, objeto = Drive file ID.
+    proveedor: Mapped[str] = mapped_column(String(20))
+    # For local storage, bucket and objeto are the folder and filename relative to the root.
     bucket: Mapped[str] = mapped_column(String(100))
     objeto: Mapped[str] = mapped_column(String(250))
     bytes: Mapped[int] = mapped_column(Integer)
@@ -51,32 +51,32 @@ def owned_image(db, image_id, user, *, lock=False):
 
 
 def issue_upload(db, user, code, position, request_id, stream, *, assay_kind):
+    store = storage()
     size, width, height, digest = inspect_jpeg(stream)
     image_id = str(uuid5(UUID(str(request_id)), f'{user.id}:{position}'))
     image = db.get(ReportImage, image_id)
+    folder = PHOTO_FOLDERS[assay_kind]
 
     def check(row):
         if (row.usuario_id != user.id or row.codigo_muestra.casefold() != code.casefold()
                 or row.posicion != position or row.bytes != size or row.sha256 != digest
-                or row.proveedor != 'google_drive'):
+                or row.proveedor != store.provider or row.bucket != folder):
             raise HTTPException(409, 'La solicitud ya contiene otra fotografía. Vuelve a seleccionar las fotografías para iniciar una nueva emisión.')
 
     if image:
         check(image)
-        if image.estado == 'lista':
-            return {'id_imagen': image_id, 'estado': 'lista'}
-        if image.fecha_registro < now()-timedelta(hours=24):
+        if image.estado == 'pendiente' and image.fecha_registro < now()-timedelta(hours=24):
             raise HTTPException(410, 'La carga pendiente expiró. Vuelve a seleccionar las fotografías.')
-    # Finish SQL reads before network I/O. A pending record reserves the Drive
-    # file ID so a lost response can be retried without duplicate Drive files.
+    # Reserve the filename in SQL before touching the filesystem so a retry
+    # after an incomplete upload addresses exactly the same path.
     db.commit()
-    store = storage()
     if image is None:
-        folder, file_id = store.folder_for(assay_kind), store.reserve_id()
+        registered = now()
+        filename = photo_filename(code, position, image_id, registered)
         image = ReportImage(id_imagen=image_id, codigo_muestra=code, posicion=position,
-                            usuario_id=user.id, proveedor=store.provider, bucket=folder, objeto=file_id,
+                            usuario_id=user.id, proveedor=store.provider, bucket=folder, objeto=filename,
                             bytes=size, ancho=width, alto=height, sha256=digest,
-                            estado='pendiente', fecha_registro=now())
+                            estado='pendiente', fecha_registro=registered)
         db.add(image)
         try:
             db.commit()
@@ -84,10 +84,9 @@ def issue_upload(db, user, code, position, request_id, stream, *, assay_kind):
             db.rollback()
             image = owned_image(db, image_id, user)
             check(image)
-    folder, file_id, registered = image.bucket, image.objeto, image.fecha_registro
+    filename = image.objeto
     db.commit()
-    store.upload(file_id, folder, photo_filename(code, position, str(request_id), registered),
-                 stream, size, digest, image_id)
+    store.upload(filename, folder, stream, size, digest)
     image = owned_image(db, image_id, user, lock=True)
     check(image)
     image.estado = 'lista'
@@ -101,8 +100,8 @@ def references(db, user, code, ids, *, lock=False):
         image = owned_image(db, image_id, user, lock=lock)
         if image.estado != 'lista' or image.codigo_muestra.casefold() != code.casefold() or image.posicion != position:
             raise HTTPException(422, 'La fotografía no está confirmada para esta muestra y posición.')
-        if image.proveedor != 'google_drive':
-            raise HTTPException(409, 'Esta fotografía es de las pruebas anteriores de R2. Selecciona una nueva copia para Google Drive.')
+        if image.proveedor != LocalImageStorage.provider:
+            raise HTTPException(409, 'Esta fotografía usa el almacenamiento anterior. Vuelve a seleccionarla.')
         if image.id_reporte is not None:
             raise HTTPException(409, 'La fotografía ya pertenece a una emisión. Selecciona una nueva copia.')
         result[position] = {'id': image.id_imagen, 'proveedor': image.proveedor, 'bucket': image.bucket,
@@ -119,10 +118,10 @@ def photo_urls(data):
             raise HTTPException(409, 'La posición de la fotografía no es compatible.')
         if image.get('local'):
             result[position] = f'/api/reportes/imagenes/locales/{position}'
-        elif image.get('proveedor') == 'google_drive':
+        elif image.get('proveedor') == LocalImageStorage.provider:
             result[position] = f"/api/reportes/imagenes/{UUID(image['id'])}"
         else:
-            raise HTTPException(409, 'Este reporte de prueba usa R2. Limpia el historial local anterior o emite un nuevo reporte con Google Drive.')
+            raise HTTPException(410, 'Las fotografías de este reporte de prueba pertenecen al almacenamiento anterior.')
     return result
 
 
@@ -131,7 +130,7 @@ def download_image(db, image_id, *, owner_id=None):
     if (image is None or image.estado != 'lista' or image.id_reporte is None
             or (owner_id is not None and image.usuario_id != owner_id)):
         raise HTTPException(404, 'La fotografía no está asociada a un reporte emitido.')
-    if image.proveedor != 'google_drive':
+    if image.proveedor != LocalImageStorage.provider:
         raise HTTPException(409, 'Esta fotografía pertenece al almacenamiento anterior.')
     file_id, folder, size, digest = image.objeto, image.bucket, image.bytes, image.sha256
     db.commit()
