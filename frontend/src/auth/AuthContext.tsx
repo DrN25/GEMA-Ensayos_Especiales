@@ -3,11 +3,8 @@ import type { ReactNode } from 'react';
 import { useGridStore } from '../features/grid/gridStore';
 import { deltaManager } from '../features/grid/storage/deltaManager';
 
-const rawApiBase = import.meta.env.VITE_API_BASE || (
-  typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
-    ? window.location.protocol + '//' + window.location.hostname + ':8002'
-    : ''
-);
+// Rutas relativas por defecto: el proxy de Vite (dev) o gateway/túnel (prod) resuelven /api -> backend
+const rawApiBase = import.meta.env.VITE_API_BASE || '';
 export const API_BASE = rawApiBase.replace(/\/+$/, '');
 const TOKEN_KEY = 'gema_especiales_auth_token';
 
