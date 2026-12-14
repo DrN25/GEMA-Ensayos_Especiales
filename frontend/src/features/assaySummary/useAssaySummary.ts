@@ -4,8 +4,8 @@ import type { AssayCount, StackedAssayCount } from '../../components/DashboardDi
 
 export const summaryProjects = [
   { value: '', label: 'Todos' },
-  { value: 'ferro', label: 'Ferro' },
-  { value: 'chalco', label: 'Chalco' },
+  { value: 'ferro', label: 'Ferrobamba' },
+  { value: 'chalco', label: 'Chalcobamba' },
   { value: 'charcas', label: 'Charcas' },
 ] as const;
 
