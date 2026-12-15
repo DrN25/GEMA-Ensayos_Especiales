@@ -1,7 +1,7 @@
 import type { PhotoPosition } from '../reports/reportPhotos';
 import type { ProposalRow } from './formats';
 import photosSection from './reportTemplates/traccion-indirecta-fotos.html?raw';
-import { proposalReportPages } from './proposalReportPages';
+import type { proposalReportPages } from './proposalReportPages';
 
 const pairsPerPage = 3;
 
@@ -44,13 +44,13 @@ export function specimenPhotoSource(blob: Blob): Promise<string> {
 
 export function appendIndirectTensionPhotoPages(
   document: Document,
+  pages: ReturnType<typeof proposalReportPages>,
   specimens: readonly ReportSpecimen[],
   photos: SpecimenPhotos,
 ) {
   const withPhotos = specimens.filter(({ id }) => photos[id]?.antes || photos[id]?.despues);
-  if (!withPhotos.length) return;
+  if (!withPhotos.length) return false;
 
-  const pages = proposalReportPages(document);
   const template = document.createElement('template');
   template.innerHTML = photosSection;
 
@@ -58,7 +58,7 @@ export function appendIndirectTensionPhotoPages(
     const { content } = pages.append();
     const section = template.content.cloneNode(true) as DocumentFragment;
     const body = section.querySelector('tbody');
-    if (!body) return;
+    if (!body) throw new Error('Falta la tabla del registro fotográfico.');
     for (const specimen of withPhotos.slice(start, start + pairsPerPage)) {
       const row = body.insertRow();
       for (const { key, label } of specimenPhotoPositions) {
@@ -86,5 +86,5 @@ export function appendIndirectTensionPhotoPages(
     if (start + pairsPerPage >= withPhotos.length) content.append(pages.signatures);
   }
 
-  pages.number();
+  return true;
 }

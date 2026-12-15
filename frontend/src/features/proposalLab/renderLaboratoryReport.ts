@@ -1,5 +1,12 @@
 import type { ReportBlock, ReportSection, ReportValue } from './proposalReportData';
 import { proposalReportPages } from './proposalReportPages';
+import { appendIndirectTensionPhotoPages, type ReportSpecimen, type SpecimenPhotos } from './indirectTensionPhotos';
+
+const a4Height = 297 * 96 / 25.4;
+
+function fitsPage(page: HTMLElement) {
+  return page.getBoundingClientRect().height <= a4Height + 0.6;
+}
 
 function text(value: ReportValue) {
   if (typeof value === 'number') return Number.isFinite(value) ? Number(value.toFixed(4)).toString() : '—';
@@ -92,12 +99,11 @@ async function chartBlocks(document: Document, report: Extract<ReportBlock, { ki
   });
 }
 
-export async function paginateLaboratoryReport(html: string, sections: ReportSection[]): Promise<string> {
+async function layoutReport(html: string, arrange: (document: Document) => void | Promise<void>): Promise<string> {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
-  const a4Height = 297 * 96 / 25.4;
   Object.assign(frame.style, {
     position: 'fixed', top: '0', left: '-10000px', width: '794px', height: a4Height + 'px',
   });
@@ -109,20 +115,28 @@ export async function paginateLaboratoryReport(html: string, sections: ReportSec
       frame.srcdoc = html;
       document.body.append(frame);
     });
-    const frameDocument = frame.contentDocument;
-    if (!frameDocument) throw new Error('No se pudo preparar la vista previa.');
-    const doc: Document = frameDocument;
+    const doc = frame.contentDocument;
+    if (!doc) throw new Error('No se pudo preparar la vista previa.');
+    await doc.fonts.ready;
+    await arrange(doc);
+    return '<!doctype html>\n' + doc.documentElement.outerHTML;
+  } finally {
+    frame.remove();
+  }
+}
+
+export function paginateLaboratoryReport(html: string, sections: ReportSection[]): Promise<string> {
+  return layoutReport(html, async doc => {
     const pages = proposalReportPages(doc);
     const results = pages.first.querySelector('[data-report-results]');
     if (!results) throw new Error('Falta el bloque de resultados del reporte.');
     results.replaceChildren();
     pages.signatures.remove();
-    await doc.fonts.ready;
     let currentPage = pages.first;
     let content = results;
     let currentTitle = '';
     let chartIndex = 0;
-    const fits = () => currentPage.getBoundingClientRect().height <= a4Height + 0.6;
+    const fits = () => fitsPage(currentPage);
 
     function startSection(title: string, newPage: boolean) {
       if (newPage) {
@@ -183,8 +197,63 @@ export async function paginateLaboratoryReport(html: string, sections: ReportSec
     content.append(pages.signatures);
     if (!fits()) pages.append().content.append(pages.signatures);
     pages.number();
-    return '<!doctype html>\n' + doc.documentElement.outerHTML;
-  } finally {
-    frame.remove();
-  }
+  });
+}
+
+export function paginateIndirectTensionReport(
+  html: string, specimens: readonly ReportSpecimen[], photos: SpecimenPhotos,
+): Promise<string> {
+  return layoutReport(html, doc => {
+    const pages = proposalReportPages(doc);
+    const firstContent = pages.first.querySelector<HTMLElement>('.contenido');
+    const results = firstContent?.querySelector('[data-report-results]');
+    const firstTable = results?.querySelector<HTMLTableElement>('.tabla-resultados');
+    const firstBody = firstTable?.tBodies[0];
+    const summary = results?.querySelector('.resumen-ti');
+    if (!firstContent || !results || !firstTable || !firstBody || !summary) {
+      throw new Error('Falta la tabla de resultados de Tracción Indirecta.');
+    }
+
+    pages.signatures.remove();
+    let page = pages.first;
+    let content = firstContent;
+    const addPage = () => {
+      const next = pages.append();
+      page = next.page;
+      content = next.content;
+    };
+
+    if (!fitsPage(page)) {
+      summary.remove();
+      const rows = Array.from(firstBody.rows);
+      firstBody.replaceChildren();
+      const tableHeader = firstTable.cloneNode(true) as HTMLTableElement;
+      let table = firstTable;
+      let body = firstBody;
+      for (const row of rows) {
+        body.append(row);
+        if (fitsPage(page)) continue;
+        row.remove();
+        if (!body.rows.length) table.remove();
+        addPage();
+        table = tableHeader.cloneNode(true) as HTMLTableElement;
+        content.append(table);
+        body = table.tBodies[0];
+        body.append(row);
+        if (!fitsPage(page)) throw new Error('Una probeta supera el espacio de una hoja A4.');
+      }
+
+      (page === pages.first ? results : content).append(summary);
+      if (!fitsPage(page)) {
+        addPage();
+        content.append(summary);
+      }
+    }
+
+    if (!appendIndirectTensionPhotoPages(doc, pages, specimens, photos)) {
+      content.append(pages.signatures);
+      if (!fitsPage(page)) pages.append().content.append(pages.signatures);
+    }
+    pages.number();
+  });
 }

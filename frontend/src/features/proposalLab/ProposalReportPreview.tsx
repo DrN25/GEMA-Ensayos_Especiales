@@ -1,12 +1,12 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { FileText, X } from 'lucide-react';
+import { Download, FileText, X } from 'lucide-react';
+import { createReportPdf, downloadReportBlob } from '../reports/downloadReport';
 import { optimizePhoto } from '../reports/reportPhotos';
 import type { ProposalAssay } from './formats';
 import { renderIndirectTensionResults } from './indirectTensionReport';
 import type { ProposalReportContent } from './proposalReportData';
 import laboratoryStyles from './reportTemplates/laboratorio.css?raw';
-import { appendIndirectTensionPhotoPages, indirectTensionSpecimens, specimenPhotoSource,
-  type ReportSpecimen, type SpecimenPhotos } from './indirectTensionPhotos';
+import { indirectTensionSpecimens, specimenPhotoSource, type SpecimenPhotos } from './indirectTensionPhotos';
 import SpecimenPhotoFields, { type PhotoSelection } from './SpecimenPhotoFields';
 import { buttonClass, fieldClass, proposalNumber } from './proposalUtils';
 import template from './reportTemplates/base-a4.html?raw';
@@ -55,9 +55,7 @@ function formatMeasurement(value: string | null | undefined) {
   return proposalNumber(value ?? '')?.toFixed(2) ?? '—';
 }
 
-function renderProposalReport(
-  draft: ProposalReportDraft, norm: string, method: string, specimens: readonly ReportSpecimen[], photos: SpecimenPhotos,
-) {
+function renderProposalReport(draft: ProposalReportDraft, norm: string, method: string) {
   const start = proposalNumber(draft.from);
   const end = proposalNumber(draft.to);
   const coordinates = draft.coordinates;
@@ -105,7 +103,6 @@ function renderProposalReport(
   if (draft.assay === 'TI' && results) {
     renderIndirectTensionResults(results, draft.indirectTensionRows ?? []);
     styles.textContent += '\n' + specimenPhotoStyles;
-    appendIndirectTensionPhotoPages(document, specimens, photos);
   }
   return '<!doctype html>\n' + document.documentElement.outerHTML;
 }
@@ -114,14 +111,14 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const methodsId = useId();
-  const [html, setHtml] = useState('');
+  const [report, setReport] = useState<{ html: string; filename: string } | null>(null);
   const [norm, setNorm] = useState('');
   const [method, setMethod] = useState('');
   const [photos, setPhotos] = useState<SpecimenPhotos>({});
   const [processing, setProcessing] = useState<PhotoSelection | null>(null);
   const [photoError, setPhotoError] = useState('');
   const [reportError, setReportError] = useState('');
-  const [generating, setGenerating] = useState(false);
+  const [preparing, setPreparing] = useState<'preview' | 'pdf' | null>(null);
   const request = useRef(0);
   const specimens = indirectTensionSpecimens(draft.indirectTensionRows ?? []);
 
@@ -164,31 +161,55 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
 
   async function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (processing || generating) return;
+    if (processing || preparing) return;
     setReportError('');
     const current = ++request.current;
-    setGenerating(true);
+    setPreparing('preview');
     try {
-      let report = renderProposalReport(draft, norm, method, specimens, photos);
-      if (draft.sections) {
+      let html = renderProposalReport(draft, norm, method);
+      if (draft.assay === 'TI') {
+        const { paginateIndirectTensionReport } = await import('./renderLaboratoryReport');
+        html = await paginateIndirectTensionReport(html, specimens, photos);
+      } else if (draft.sections) {
         const { paginateLaboratoryReport } = await import('./renderLaboratoryReport');
-        report = await paginateLaboratoryReport(report, draft.sections());
+        html = await paginateLaboratoryReport(html, draft.sections());
       }
-      if (request.current === current) setHtml(report);
+      if (request.current === current) {
+        const code = draft.code.trim().replace(/[^\p{L}\p{N}_-]/gu, '_');
+        const filename = ['Propuesta', draft.assay, code].filter(Boolean).join('_') + '.pdf';
+        setReport({ html, filename });
+      }
     } catch (error) {
       if (request.current === current) {
         setReportError(error instanceof Error ? error.message : 'No se pudo preparar la vista previa.');
       }
     } finally {
-      if (request.current === current) setGenerating(false);
+      if (request.current === current) setPreparing(null);
+    }
+  }
+
+  async function downloadPdf() {
+    if (!report || processing || preparing) return;
+    const current = ++request.current;
+    setReportError('');
+    setPreparing('pdf');
+    try {
+      const pdf = await createReportPdf(report.html, { alreadyPaginated: true });
+      if (request.current === current && dialog.current?.open) downloadReportBlob(pdf, report.filename);
+    } catch (error) {
+      if (request.current === current) {
+        setReportError(error instanceof Error ? error.message : 'No se pudo descargar el PDF.');
+      }
+    } finally {
+      if (request.current === current) setPreparing(null);
     }
   }
 
   function closePreview() {
     request.current += 1;
-    setHtml('');
+    setReport(null);
     setReportError('');
-    setGenerating(false);
+    setPreparing(null);
   }
 
   return (
@@ -229,9 +250,18 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
               <datalist id={methodsId}>
                 {methodOptions.map(option => <option key={option} value={option} />)}
               </datalist>
-              <button type="submit" disabled={Boolean(processing) || generating} className={buttonClass + ' min-h-10 justify-self-start sm:justify-self-auto'}>
-                {generating ? 'Preparando…' : html ? 'Actualizar vista previa' : 'Ver vista previa'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={Boolean(processing) || preparing !== null} className={buttonClass + ' min-h-10'}>
+                  {preparing === 'preview' ? 'Preparando…' : report ? 'Actualizar vista previa' : 'Ver vista previa'}
+                </button>
+                {report && (
+                  <button type="button" onClick={() => void downloadPdf()} disabled={Boolean(processing) || preparing !== null}
+                    className={buttonClass + ' min-h-10'}>
+                    <Download size={15} aria-hidden="true" />
+                    {preparing === 'pdf' ? 'Generando PDF…' : 'Descargar PDF'}
+                  </button>
+                )}
+              </div>
             </div>
             {reportError && <p role="alert" className="text-xs font-semibold text-rose-700 dark:text-rose-300">{reportError}</p>}
             {specimens.length > 0 && (
@@ -240,7 +270,7 @@ export default function ProposalReportPreview({ draft }: { draft: ProposalReport
             )}
           </form>
 
-          {html && <iframe title="Reporte preliminar CONTROLS" sandbox="" srcDoc={html} className="block h-[72dvh] min-h-0 w-full bg-white" />}
+          {report && <iframe title="Reporte preliminar CONTROLS" sandbox="" srcDoc={report.html} className="block h-[72dvh] min-h-0 w-full bg-white" />}
         </div>
       </dialog>
     </div>
