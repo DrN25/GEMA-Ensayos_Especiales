@@ -72,6 +72,8 @@ def test_summary_only_strips_a_stage_letter_after_a_triaxial_sample_number(db_se
         ("S-TRX-M02A", "Compresión triaxial"), ("S-TRX-M02B", "Compresión triaxial"),
         ("S-UCS-M01A", "UCS"), ("S-UCS-M01B", "UCS"),
         ("Q-TX-M01A", "UCS"), ("Q-TX-M01B", "UCS"),
+        ("FEGT21-007-TX-M3A", "TX"), ("FEGT21-007-TX-M3B", "TX"),
+        ("FEGT21-007-TX-M3A1", "TX"), ("FEGT21-007-TX-M3B1", "TX"),
     ]
     db_session.add_all([
         RegistroMaestro(idd=900 + index, codigo_muestra=code, tipo_ensayo=kind, campana="2025", laboratorio="UNI")
@@ -80,12 +82,12 @@ def test_summary_only_strips_a_stage_letter_after_a_triaxial_sample_number(db_se
     db_session.flush()
 
     data = get_ensayos_summary(db_session)
-    assert data["total_ensayos"] == 9
-    assert data["por_tipo"] == [{"etiqueta": "TX", "ensayos": 5}, {"etiqueta": "UCS", "ensayos": 4}]
+    assert data["total_ensayos"] == 12
+    assert data["por_tipo"] == [{"etiqueta": "TX", "ensayos": 8}, {"etiqueta": "UCS", "ensayos": 4}]
     for dimension in ("por_campana", "por_laboratorio"):
         [group] = data[dimension]
-        assert group["ensayos"] == 9
-        assert {entry["etiqueta"]: entry["ensayos"] for entry in group["series"]} == {"TX": 5, "UCS": 4}
+        assert group["ensayos"] == 12
+        assert {entry["etiqueta"]: entry["ensayos"] for entry in group["series"]} == {"TX": 8, "UCS": 4}
 
 
 def test_summary_filters_all_counts_by_project_but_keeps_recent_rows_global(db_session):
@@ -132,6 +134,26 @@ def test_summary_returns_zero_for_a_project_without_rows(db_session):
     summary = get_ensayos_summary(db_session, proyecto="charcas")
     assert summary["total_ensayos"] == 0
     assert summary["por_tipo"] == summary["por_campana"] == summary["por_laboratorio"] == []
+
+
+def test_summary_filters_by_drilling_campaign_and_project_before_counting(db_session):
+    db_session.add_all([
+        RegistroMaestro(idd=1151, codigo_muestra="S-TX-M04A", tipo_ensayo="TX", proyecto="FERRO",
+                        campana=" 2024 ", anio=2026, laboratorio="UNI"),
+        RegistroMaestro(idd=1152, codigo_muestra="S-TX-M04B", tipo_ensayo="TX", proyecto="FERRO",
+                        campana="2024", anio=2025, laboratorio="UNI"),
+        RegistroMaestro(idd=1153, codigo_muestra="F-UCS-M05", tipo_ensayo="UCS", proyecto="FERRO",
+                        campana="2025", anio=2024, laboratorio="Geomec"),
+        RegistroMaestro(idd=1154, codigo_muestra="C-UCS-M06", tipo_ensayo="UCS", proyecto="CHALCO",
+                        campana="2024", anio=2024, laboratorio="Geomec"),
+    ])
+    db_session.flush()
+    summary = get_ensayos_summary(db_session, proyecto="ferro", campana="2024")
+    assert summary["total_ensayos"] == 1
+    assert summary["por_tipo"] == [{"etiqueta": "TX", "ensayos": 1}]
+    assert [row["etiqueta"] for row in summary["por_campana"]] == ["2024"]
+    assert [row["etiqueta"] for row in summary["por_laboratorio"]] == ["UNI"]
+    assert set(summary["campanas"]) == {"2024", "2025"}
 
 
 def test_summary_groups_physical_properties_under_pf_in_cards_and_charts(db_session):

@@ -1,4 +1,4 @@
-"""SQL expressions shared by Resumen, Verificar Ensayo, and Reportes."""
+"""Assay identity shared by summaries, reviews, verification, and reports."""
 
 from sqlalchemy import case, func, literal_column
 from sqlalchemy.orm import Session
@@ -20,6 +20,14 @@ ASSAY_SERIES = {
     "propiedades físicas": "PF",
     "propiedades fisicas": "PF",
     "pf": "PF",
+}
+
+# This sample has two distinct assays. The final 1 identifies a row of A or B.
+TRIAXIAL_SAMPLE_EXCEPTIONS = {
+    "FEGT21-006-TX-M3A": "FEGT21-006-TX-M3A",
+    "FEGT21-006-TX-M3A1": "FEGT21-006-TX-M3A",
+    "FEGT21-006-TX-M3B": "FEGT21-006-TX-M3B",
+    "FEGT21-006-TX-M3B1": "FEGT21-006-TX-M3B",
 }
 
 
@@ -54,4 +62,9 @@ def assay_sample_key(db: Session, code, kind):
         base = func.substr(trimmed, 1, func.length(trimmed) - 1)
 
     triaxial_types = tuple(name for name, series in ASSAY_SERIES.items() if series == "TX")
-    return case((func.lower(kind).in_(triaxial_types) & has_stage, base), else_=code)
+    triaxial_key = case(
+        TRIAXIAL_SAMPLE_EXCEPTIONS,
+        value=func.upper(func.ltrim(trimmed)),
+        else_=case((has_stage, base), else_=code),
+    )
+    return case((func.lower(kind).in_(triaxial_types), triaxial_key), else_=code)

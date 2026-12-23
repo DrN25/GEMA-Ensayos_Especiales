@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
-import { FileSpreadsheet, Download, Plus, Trash2, Search } from 'lucide-react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { FileSpreadsheet, Download, Plus, Trash2, Search, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { API_BASE, useAuth } from '../auth/AuthContext';
 import DataGrid from './DataGrid';
 import { COLUMNS_CONFIG } from '../utils/columnsConfig';
 import { getGridVersion } from '../features/grid/flags';
@@ -20,13 +21,34 @@ interface GeotechPageProps {
     pageSize?: number;
     totalPages?: number;
     totalRecords?: number;
+    totalBoreholes?: number;
     onPageChange?: (page: number) => void;
     onPageSizeChange?: (pageSize: number) => void;
-    onSearchServer?: (query: string) => void;
+    filters?: GridFilters;
+    catalogRevision: number;
+    filtersDisabled: boolean;
+    localRecords: boolean;
+    onFilterChange: (filters: GridFilters) => void;
     isLoading?: boolean;
     onDeleteRow?: (id: number) => void;
     onClearDatabase?: () => void;
 }
+
+const EMPTY_FILTERS = { sondaje: '', muestra: '', laboratorio: '', campana: '', clave_tipo: '', proyecto: '', sector: '' };
+export type GridFilters = typeof EMPTY_FILTERS;
+
+const ADVANCED_FIELDS = [
+    { key: 'campana', label: 'Campaña de perforación', all: 'Todas las campañas' },
+    { key: 'clave_tipo', label: 'Tipo de ensayo', all: 'Todos los tipos' },
+    { key: 'proyecto', label: 'Proyecto', all: 'Todos los proyectos' },
+    { key: 'sector', label: 'Sector', all: 'Todos los sectores' },
+] as const;
+
+const TYPE_LABELS: Partial<Record<string, string>> = {
+    UCS: 'Compresión uniaxial (UCS)', CE: 'Constantes elásticas (CE)', TI: 'Tracción indirecta (TI)',
+    CD: 'Corte directo (CD)', TX: 'Compresión triaxial (TX)', PF: 'Propiedades físicas (PF)',
+};
+const FILTER_CONTROL = 'w-full min-w-0 rounded-xl border border-navy-800 bg-navy-900 px-2.5 py-1.5 text-slate-100 outline-none transition-colors focus:border-sky-500 disabled:opacity-60';
 
 const TITLE_MAP: Record<string, string> = {
     registro_maestro: "Registro Maestro Geotécnico",
@@ -52,87 +74,73 @@ export default function GeotechPage({
     pageSize = 50,
     totalPages = 1,
     totalRecords,
+    totalBoreholes,
     onPageChange,
     onPageSizeChange,
-    onSearchServer,
+    filters = EMPTY_FILTERS,
+    catalogRevision,
+    filtersDisabled,
+    localRecords,
+    onFilterChange,
     isLoading = false,
     onDeleteRow,
     onClearDatabase
 }: GeotechPageProps) {
-    const [inputSondaje, setInputSondaje] = useState('');
-    const [inputMuestra, setInputMuestra] = useState('');
-    const [inputLaboratorio, setInputLaboratorio] = useState('');
+    const { authFetch } = useAuth();
+    const [draft, setDraft] = useState(filters);
+    const [showAdvanced, setShowAdvanced] = useState(() => ADVANCED_FIELDS.some(({ key }) => Boolean(filters[key])));
+    const [options, setOptions] = useState<Partial<Record<keyof GridFilters, string[]>>>({});
+    const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+    const [catalogRetry, setCatalogRetry] = useState(0);
 
-    const [appliedSondaje, setAppliedSondaje] = useState('');
-    const [appliedMuestra, setAppliedMuestra] = useState('');
-    const [appliedLaboratorio, setAppliedLaboratorio] = useState('');
-
-    const uniqueLaboratorios = useMemo(() => {
-        const isMaster = moduleName === 'registro_maestro';
-        const essayCols = isMaster ? [] : COLUMNS_CONFIG.filter(col => col.module === moduleName);
-
-        const filteredForModule = records.filter(r => {
-            if (!isMaster && essayCols.length > 0) {
-                return essayCols.some(col => {
-                    const val = r[col.dbName];
-                    return val !== null && val !== undefined && val !== '';
-                });
-            }
-            return true;
+    useEffect(() => {
+        if (filtersDisabled) return;
+        const request = new AbortController();
+        authFetch(`${API_BASE}/api/ensayos/filtros?` + new URLSearchParams({ modulo: moduleName }), {
+            signal: request.signal,
+        }).then(response => {
+            if (!response.ok) throw new Error('No se pudieron cargar las opciones.');
+            return response.json();
+        }).then(data => {
+            if (request.signal.aborted) return;
+            setOptions(data);
+            setCatalogStatus('ready');
+        }).catch(() => {
+            if (!request.signal.aborted) setCatalogStatus('error');
         });
-
-        return Array.from(new Set(filteredForModule.map(r => r.laboratorio).filter(Boolean))).sort();
-    }, [records, moduleName]);
+        return () => request.abort();
+    }, [authFetch, moduleName, filtersDisabled, catalogRetry, catalogRevision]);
 
     const filteredRecords = useMemo(() => {
-        const isMaster = moduleName === 'registro_maestro';
-        const essayCols = isMaster ? [] : COLUMNS_CONFIG.filter(col => col.module === moduleName);
-
-        return records.filter(r => {
-            // FILTRO GEOMECÁNICO: Omitir registros que no contienen datos en ninguna columna de este ensayo
-            if (!isMaster && essayCols.length > 0) {
-                const hasAnyValue = essayCols.some(col => {
-                    const val = r[col.dbName];
-                    return val !== null && val !== undefined && val !== '';
-                });
-                if (!hasAnyValue) return false;
-            }
-
-            if (appliedSondaje && !String(r.sondaje || "").toLowerCase().includes(appliedSondaje.toLowerCase())) return false;
-            if (appliedMuestra && !String(r.codigo_muestra || "").toLowerCase().includes(appliedMuestra.toLowerCase())) return false;
-            if (appliedLaboratorio && r.laboratorio !== appliedLaboratorio) return false;
-
-            return true;
-        });
-    }, [records, moduleName, appliedSondaje, appliedMuestra, appliedLaboratorio]);
-
-    const totalSondajes = useMemo(() => {
-        return new Set(filteredRecords.map(r => r.sondaje).filter(Boolean)).size;
-    }, [filteredRecords]);
-
-    const handleSearch = () => {
-        setAppliedSondaje(inputSondaje);
-        setAppliedMuestra(inputMuestra);
-        setAppliedLaboratorio(inputLaboratorio);
-        if (onSearchServer) {
-            onSearchServer(inputSondaje || inputMuestra);
-        }
-    };
-
-    const handleClearFilters = () => {
-        setInputSondaje('');
-        setInputMuestra('');
-        setInputLaboratorio('');
-
-        setAppliedSondaje('');
-        setAppliedMuestra('');
-        setAppliedLaboratorio('');
-        if (onSearchServer) {
-            onSearchServer('');
-        }
-    };
+        if (!localRecords || moduleName === 'registro_maestro') return records;
+        const assayColumns = COLUMNS_CONFIG.filter(column => column.module === moduleName);
+        return records.filter(row => assayColumns.some(({ dbName }) => row[dbName] != null && row[dbName] !== ''));
+    }, [records, moduleName, localRecords]);
 
     const isMaster = moduleName === 'registro_maestro';
+    const advancedCount = ADVANCED_FIELDS.filter(({ key }) => filters[key]).length;
+    const uniqueBoreholes = useMemo(
+        () => new Set(filteredRecords.map(r => String(r.sondaje ?? '').trim().toLowerCase()).filter(Boolean)).size,
+        [filteredRecords],
+    );
+    const updateDraft = (key: keyof GridFilters, value: string) => setDraft(current => ({ ...current, [key]: value }));
+    const filterSelect = (key: keyof GridFilters, label: string, all: string) => {
+        const choices = new Set(options[key] ?? []);
+        if (draft[key]) choices.add(draft[key]);
+        const displayValue = (value: string) => key === 'clave_tipo' ? TYPE_LABELS[value] ?? value : value;
+        const ordered = [...choices].sort((a, b) => key === 'campana'
+            ? b.localeCompare(a, 'es', { numeric: true }) : displayValue(a).localeCompare(displayValue(b), 'es', { numeric: true }));
+        return (
+            <label key={key} className="block min-w-0 space-y-1">
+                <span className="block text-[11px] font-bold text-slate-400">{label}</span>
+                <select value={draft[key]} onChange={event => updateDraft(key, event.target.value)}
+                    disabled={filtersDisabled} className={FILTER_CONTROL}>
+                    <option value="">{all}</option>
+                    {ordered.map(value => <option key={value} value={value}>{displayValue(value)}</option>)}
+                </select>
+            </label>
+        );
+    };
 
     return (
         <div className="space-y-4 text-left select-none animate-fade-in text-xs font-semibold view-dashboard view-geotech">
@@ -188,68 +196,69 @@ export default function GeotechPage({
                 </div>
             </div>
 
-            {/* Bloque de Filtros Responsivo */}
-            <div className="glass-panel grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 bg-navy-950/20 border border-navy-800 p-4 rounded-2xl text-xs shadow-md">
-                <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sondaje</span>
-                    <input
-                        type="text"
-                        placeholder="Ej. CHS-19..."
-                        value={inputSondaje}
-                        onChange={e => setInputSondaje(e.target.value)}
-                        className="w-full bg-navy-900 border border-navy-800 rounded-xl px-2.5 py-1.5 text-slate-100 outline-none focus:border-sky-500 transition-colors font-mono"
-                    />
-                </div>
-                <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Muestra</span>
-                    <input
-                        type="text"
-                        placeholder="Código..."
-                        value={inputMuestra}
-                        onChange={e => setInputMuestra(e.target.value)}
-                        className="w-full bg-navy-900 border border-navy-800 rounded-xl px-2.5 py-1.5 text-slate-100 outline-none focus:border-sky-500 transition-colors font-mono"
-                    />
-                </div>
-                <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Laboratorio</span>
-                    <select
-                        value={inputLaboratorio}
-                        onChange={e => setInputLaboratorio(e.target.value)}
-                        className="w-full bg-navy-900 border border-navy-800 rounded-xl px-2 py-1.5 text-slate-200 cursor-pointer outline-none focus:border-sky-500 transition-colors"
-                    >
-                        <option value="">Todos los Labs</option>
-                        {uniqueLaboratorios.map(l => (
-                            <option key={l} value={l}>{l}</option>
-                        ))}
-                    </select>
-                </div>
-                <div className="flex flex-wrap items-center justify-between col-span-1 sm:col-span-2 md:col-span-3 lg:col-span-2 w-full gap-3 pt-2 lg:pt-0 lg:pl-4 lg:border-l lg:border-navy-800">
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={handleSearch}
-                            className="bg-sky-500 hover:bg-sky-400 px-4 py-2 rounded-xl text-slate-950 font-black transition-all active:scale-95 flex items-center gap-1.5 text-xs shadow-md shadow-sky-500/20"
-                        >
-                            <Search size={13} />
-                            <span>Buscar</span>
+            <form onSubmit={event => {
+                event.preventDefault();
+                if (!filtersDisabled && !isLoading) onFilterChange(draft);
+            }} className="glass-panel space-y-3 rounded-2xl border border-navy-800 bg-navy-950/20 p-4 shadow-md">
+                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+                    <label className="block min-w-0 space-y-1">
+                        <span className="block text-[11px] font-bold text-slate-400">Sondaje</span>
+                        <input type="search" placeholder="Ej. FEGT21-006" value={draft.sondaje}
+                            disabled={filtersDisabled} onChange={event => updateDraft('sondaje', event.target.value)} className={FILTER_CONTROL} />
+                    </label>
+                    <label className="block min-w-0 space-y-1">
+                        <span className="block text-[11px] font-bold text-slate-400">Muestra</span>
+                        <input type="search" placeholder="Código de muestra" value={draft.muestra}
+                            disabled={filtersDisabled} onChange={event => updateDraft('muestra', event.target.value)} className={FILTER_CONTROL} />
+                    </label>
+                    {filterSelect('laboratorio', 'Laboratorio', 'Todos los laboratorios')}
+                    <div className="flex flex-wrap items-center gap-2 sm:col-span-3 xl:col-span-1">
+                        <button type="button" aria-expanded={showAdvanced} aria-controls="geotech-advanced-filters"
+                            onClick={() => setShowAdvanced(open => !open)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-navy-800 bg-navy-900 px-3 py-1.5 text-slate-300 transition-colors hover:border-sky-500/50">
+                            <SlidersHorizontal size={13} aria-hidden="true" />
+                            Más filtros
+                            {advancedCount > 0 && <span className="rounded-md bg-sky-500/15 px-1.5 text-sky-400">{advancedCount}</span>}
+                            <ChevronDown size={13} aria-hidden="true" className={showAdvanced ? 'rotate-180' : ''} />
                         </button>
-                        <button
-                            onClick={handleClearFilters}
-                            className="bg-navy-900 border border-navy-800 hover:bg-navy-850 hover:border-slate-500/40 text-slate-300 hover:text-slate-100 px-3.5 py-2 rounded-xl text-xs font-bold transition-all active:scale-95"
-                        >
+                        <button type="submit" disabled={filtersDisabled || isLoading}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 font-black text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50">
+                            <Search size={13} aria-hidden="true" />
+                            Buscar
+                        </button>
+                        <button type="button" disabled={filtersDisabled || isLoading} onClick={() => {
+                            setDraft(EMPTY_FILTERS);
+                            onFilterChange(EMPTY_FILTERS);
+                        }} className="rounded-xl px-2 py-1.5 text-slate-400 hover:text-slate-100 disabled:opacity-50">
                             Limpiar
                         </button>
                     </div>
-
-                    <div className="flex items-center gap-4 text-right font-bold ml-auto">
-                        <div className="text-xs text-slate-400">
-                            Sondajes: <span className="text-slate-100 font-mono font-black">{totalSondajes}</span>
-                        </div>
-                        <div className="text-xs text-slate-400">
-                            Filas: <span className="text-sky-400 font-mono font-black">{filteredRecords.length}</span>
-                        </div>
+                </div>
+                <div id="geotech-advanced-filters" hidden={!showAdvanced} className="border-t border-navy-800 pt-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        {ADVANCED_FIELDS.filter(field => isMaster || field.key !== 'clave_tipo')
+                            .map(({ key, label, all }) => filterSelect(key, label, all))}
                     </div>
                 </div>
-            </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-navy-800 pt-2.5">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-400" role="status">
+                        <span>Sondajes <strong className="ml-1 tabular-nums text-slate-100">
+                            {isLoading ? '—' : (totalBoreholes ?? uniqueBoreholes).toLocaleString('es-PE')}
+                        </strong></span>
+                        <span>Filas <strong className="ml-1 tabular-nums text-sky-400">
+                            {isLoading ? '—' : (localRecords ? filteredRecords.length : totalRecords ?? filteredRecords.length).toLocaleString('es-PE')}
+                        </strong></span>
+                    </div>
+                    {filtersDisabled && <span className="text-slate-400">Filtros disponibles al consultar los registros guardados en la base activa.</span>}
+                    {!filtersDisabled && catalogStatus === 'loading' && <span className="text-slate-400">Cargando opciones…</span>}
+                    {!filtersDisabled && catalogStatus === 'error' && (
+                        <button type="button" className="text-sky-400 underline" onClick={() => {
+                            setCatalogStatus('loading');
+                            setCatalogRetry(value => value + 1);
+                        }}>Reintentar carga de opciones</button>
+                    )}
+                </div>
+            </form>
 
             {/* Grilla Principal - v1 clásica o v2 virtualizada de alto rendimiento */}
             {getGridVersion() === 'v2' ? (

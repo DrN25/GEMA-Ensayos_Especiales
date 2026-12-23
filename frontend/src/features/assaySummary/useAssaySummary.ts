@@ -16,15 +16,25 @@ interface SummaryData {
   por_tipo: AssayCount[];
   por_campana: StackedAssayCount[];
   por_laboratorio: StackedAssayCount[];
+  campanas: string[];
   recent: Record<string, any>[];
 }
 
-export function useAssaySummary(apiBase: string, project: SummaryProject) {
+export interface SummaryFilters {
+  project: SummaryProject;
+  campaign: string;
+  onProjectChange: (project: SummaryProject) => void;
+  onCampaignChange: (campaign: string) => void;
+}
+
+export function useAssaySummary(apiBase: string, project: SummaryProject, campaign: string) {
   const { authFetch } = useAuth();
   const [result, setResult] = useState<{ url: string; data: SummaryData | null } | null>(null);
   const [recent, setRecent] = useState<SummaryData['recent']>([]);
-  const query = project ? '?' + new URLSearchParams({ proyecto: project }) : '';
-  const url = apiBase + '/api/ensayos/resumen' + query;
+  const params = new URLSearchParams();
+  if (project) params.set('proyecto', project);
+  if (campaign) params.set('campana', campaign);
+  const url = apiBase + '/api/ensayos/resumen' + (params.size ? '?' + params : '');
 
   useEffect(() => {
     const request = new AbortController();
@@ -47,5 +57,5 @@ export function useAssaySummary(apiBase: string, project: SummaryProject) {
   }, [authFetch, url]);
 
   const current = result?.url === url ? result : null;
-  return { summary: current?.data ?? null, loading: current === null, recent };
+  return { summary: current?.data ?? null, campaigns: result?.data?.campanas ?? [], loading: current === null, recent };
 }

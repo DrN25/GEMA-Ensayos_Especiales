@@ -14,6 +14,7 @@ from sqlalchemy import case, func, literal_column, or_, text
 from app.database import get_db
 from app.auth.router import current_user
 from app import models, schemas
+from app.config.columns_config import COLUMNS_CONFIG
 from app.core.rules import calculate_derived_fields, clamp_value, validate_record_qaqc
 from app.services.excel_exporter import export_ensayos_to_excel
 from app.services.sample_validation import validate_sample_interval
@@ -28,6 +29,62 @@ from app.services.assay_identity import (
 )
 
 router = APIRouter(prefix="/api/ensayos", tags=["Ensayos Especiales"])
+GridModule = Literal["registro_maestro", "ucs", "elasticas", "traccion", "corte", "triaxial", "propiedades"]
+
+
+def _family_predicate(module):
+    maestro = models.RegistroMaestro
+    type_patterns = {
+        "ucs": ("%ucs%", "%uniaxial%", maestro.ucs_resistencia),
+        "elasticas": ("%elastic%", "%constantes%", maestro.elasticas_modulo_young),
+        "traccion": ("%tracci%", "%brasile%", maestro.traccion_resistencia_mpa),
+        "corte": ("%corte%", None, maestro.corte_cohesion_mpa),
+        "triaxial": ("%triaxial%", None, maestro.triaxial_resistencia_mpa),
+        "propiedades": (None, None, maestro.prop_peso_unitario_geometrico),
+    }
+    if module not in type_patterns:
+        return maestro.tipo_ensayo.ilike(f"%{module}%")
+    *patterns, measurement = type_patterns[module]
+    return or_(measurement.isnot(None), *(maestro.tipo_ensayo.ilike(pattern) for pattern in patterns if pattern))
+
+
+def _grid_scope(query, module: GridModule):
+    if module == "registro_maestro":
+        return query
+    # Keep the grid's existing requirement of at least one value from its own columns.
+    maestro = models.RegistroMaestro
+    columns = [
+        (getattr(maestro, col["db_name"]), col["type"]) for col in COLUMNS_CONFIG if col["module"] == module
+    ]
+    if module == "traccion":
+        columns.append((maestro.traccion_observaciones, "str"))
+    has_values = or_(*(column != "" if kind == "str" else column.isnot(None) for column, kind in columns))
+    return query.filter(_family_predicate(module), has_values)
+
+
+def _filter_choices(query, column):
+    label = _nonblank_text(column)
+    return [
+        value for value, in query.with_entities(func.min(label)).filter(label.isnot(None))
+        .group_by(func.lower(label)).all()
+    ]
+
+
+def _matches_choice(column, value):
+    return func.lower(_nonblank_text(column)) == value.strip().lower()
+
+
+@router.get("/filtros")
+def get_grid_filter_options(
+    modulo: GridModule = "registro_maestro", db: Session = Depends(get_db),
+):
+    maestro = models.RegistroMaestro
+    rows = _grid_scope(db.query(maestro), modulo)
+    columns = {"laboratorio": maestro.laboratorio, "campana": maestro.campana,
+               "proyecto": maestro.proyecto, "sector": maestro.sectores}
+    if modulo == "registro_maestro":
+        columns["clave_tipo"] = _classified_assay_type(_nonblank_text(maestro.tipo_ensayo))
+    return {name: _filter_choices(rows, column) for name, column in columns.items()}
 
 @router.get("", response_model=schemas.EnsayosPaginatedResponse)
 def get_ensayos_paginated(
@@ -37,6 +94,12 @@ def get_ensayos_paginated(
     tipo_ensayo: Optional[str] = Query(None, description="Módulo o tipo de ensayo"),
     proyecto: Optional[str] = Query(None),
     campana: Optional[str] = Query(None),
+    modulo: GridModule | None = None,
+    sondaje: str | None = None,
+    muestra: str | None = None,
+    laboratorio: str | None = None,
+    sector: str | None = None,
+    clave_tipo: str | None = None,
     sort_by: str = Query("idd"),
     sort_dir: str = Query("asc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db)
@@ -53,60 +116,31 @@ def get_ensayos_paginated(
             )
         )
 
-    # 2. Filtro por tipo de ensayo o familia
-    if tipo_ensayo and tipo_ensayo.strip():
-        t = tipo_ensayo.strip().lower()
-        if t == "ucs":
-            query = query.filter(
-                or_(
-                    models.RegistroMaestro.tipo_ensayo.ilike("%ucs%"),
-                    models.RegistroMaestro.tipo_ensayo.ilike("%uniaxial%"),
-                    models.RegistroMaestro.ucs_resistencia.isnot(None)
-                )
-            )
-        elif t == "elasticas":
-            query = query.filter(
-                or_(
-                    models.RegistroMaestro.tipo_ensayo.ilike("%elastic%"),
-                    models.RegistroMaestro.tipo_ensayo.ilike("%constantes%"),
-                    models.RegistroMaestro.elasticas_modulo_young.isnot(None)
-                )
-            )
-        elif t == "traccion":
-            query = query.filter(
-                or_(
-                    models.RegistroMaestro.tipo_ensayo.ilike("%tracci%"),
-                    models.RegistroMaestro.tipo_ensayo.ilike("%brasile%"),
-                    models.RegistroMaestro.traccion_resistencia_mpa.isnot(None)
-                )
-            )
-        elif t == "corte":
-            query = query.filter(
-                or_(
-                    models.RegistroMaestro.tipo_ensayo.ilike("%corte%"),
-                    models.RegistroMaestro.corte_cohesion_mpa.isnot(None)
-                )
-            )
-        elif t == "triaxial":
-            query = query.filter(
-                or_(
-                    models.RegistroMaestro.tipo_ensayo.ilike("%triaxial%"),
-                    models.RegistroMaestro.triaxial_resistencia_mpa.isnot(None)
-                )
-            )
-        elif t == "propiedades":
-            query = query.filter(models.RegistroMaestro.prop_peso_unitario_geometrico.isnot(None))
-        elif t != "registro_maestro":
-            query = query.filter(models.RegistroMaestro.tipo_ensayo.ilike(f"%{tipo_ensayo.strip()}%"))
-
-    # 3. Filtros por metadatos
-    if proyecto and proyecto.strip():
-        query = query.filter(models.RegistroMaestro.proyecto.ilike(f"%{proyecto.strip()}%"))
-    if campana and campana.strip():
-        query = query.filter(models.RegistroMaestro.campana.ilike(f"%{campana.strip()}%"))
+    maestro = models.RegistroMaestro
+    if modulo is not None:
+        query = _grid_scope(query, modulo)
+        for column, term in ((maestro.sondaje, sondaje), (maestro.codigo_muestra, muestra)):
+            if term and term.strip():
+                query = query.filter(func.lower(column).contains(term.strip().lower(), autoescape=True))
+        for column, value in ((maestro.laboratorio, laboratorio), (maestro.sectores, sector),
+                              (maestro.proyecto, proyecto), (maestro.campana, campana)):
+            if value and value.strip():
+                query = query.filter(_matches_choice(column, value))
+        if modulo == "registro_maestro" and clave_tipo and clave_tipo.strip():
+            query = query.filter(_matches_choice(_classified_assay_type(_nonblank_text(maestro.tipo_ensayo)), clave_tipo))
+    else:
+        family = (tipo_ensayo or "").strip().lower()
+        if family and family != "registro_maestro":
+            query = query.filter(_family_predicate(family))
+        for column, term in ((maestro.proyecto, proyecto), (maestro.campana, campana)):
+            if term and term.strip():
+                query = query.filter(column.ilike(f"%{term.strip()}%"))
 
     # 4. Total antes de paginar
     total_filtered = query.count()
+    total_boreholes = query.with_entities(
+        func.count(func.lower(_nonblank_text(maestro.sondaje)).distinct())
+    ).scalar() if modulo is not None else None
 
     # 5. Ordenamiento seguro
     order_col = getattr(models.RegistroMaestro, sort_by, models.RegistroMaestro.idd)
@@ -140,7 +174,8 @@ def get_ensayos_paginated(
         "total_global": total_global,
         "kpis": {
             "total_page_records": len(serialized_items),
-            "total_anomalies_page": total_anomalies_page
+            "total_anomalies_page": total_anomalies_page,
+            "total_sondajes": total_boreholes,
         }
     }
 
@@ -222,6 +257,7 @@ _SUMMARY_PROJECT_ALIASES = {
 def get_ensayos_summary(
     db: Session = Depends(get_db),
     proyecto: Literal["ferro", "chalco", "charcas"] | None = None,
+    campana: str | None = None,
 ):
     maestro = models.RegistroMaestro
     code = maestro.codigo_muestra
@@ -233,6 +269,8 @@ def get_ensayos_summary(
     if proyecto is not None:
         project_name = func.lower(func.ltrim(func.rtrim(maestro.proyecto)))
         identified = identified.filter(project_name.in_(_SUMMARY_PROJECT_ALIASES[proyecto]))
+    if campana and campana.strip():
+        identified = identified.filter(_matches_choice(maestro.campana, campana))
 
     identified = identified.subquery()
     return {
@@ -240,6 +278,7 @@ def get_ensayos_summary(
         "por_campana": _stacked_assay_distribution(db, identified, identified.c.campana),
         "por_laboratorio": _stacked_assay_distribution(db, identified, identified.c.laboratorio),
         "por_tipo": _count_assays_by_type(db, identified),
+        "campanas": _filter_choices(db.query(maestro).filter(_nonblank_text(code).is_not(None)), maestro.campana),
         "recent": _recent_ensayos(db),
     }
 

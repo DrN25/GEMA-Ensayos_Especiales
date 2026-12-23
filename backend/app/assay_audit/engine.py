@@ -5,7 +5,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import groupby
 
-VERSION = "2026-12-v2"
+from app.services.assay_identity import TRIAXIAL_SAMPLE_EXCEPTIONS
+
+VERSION = "2026-12-v3"
 EPSILON = 1e-9
 REVIEW, PENDING, PASS, REFERENCE = "Revisar", "Pendiente", "Conforme", "Referencia"
 TYPES = {
@@ -312,8 +314,10 @@ class Audit:
         year, kind = row["anio"], abbr(row["tipo_ensayo"])
         valid = identity(kind, code, hole, row["tipo_ensayo"])
         identified = valid is True and bool(year and lab)
-        match = TX_STAGE.fullmatch(code) if kind == "TX" and identified else None
-        base = match[1] if match else code
+        triaxial = kind == "TX" and identified
+        exception = TRIAXIAL_SAMPLE_EXCEPTIONS.get(original.strip().upper()) if triaxial else None
+        match = TX_STAGE.fullmatch(code) if triaxial and exception is None else None
+        base = exception or (match[1] if match else code)
         context = (year, lab, hole, kind, base)
         if kind in ("CD", "TX"):
             # A unique sentinel prevents incomplete identities from pooling measurements.

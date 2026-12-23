@@ -1,18 +1,17 @@
 import { Database, FlaskConical, ChevronRight } from 'lucide-react';
 import DashboardDistributions from './DashboardDistributions';
-import { AssayTypeCards, SummaryProjectSelect } from './AssaySummaryControls';
-import { useAssaySummary, type SummaryProject } from '../features/assaySummary/useAssaySummary';
+import { AssayTypeCards, SummaryFilterControls } from './AssaySummaryControls';
+import { useAssaySummary, type SummaryFilters } from '../features/assaySummary/useAssaySummary';
 
 interface DashboardProps {
   records: Record<string, any>[];
   onNavigateTab: (tabName: string) => void;
   apiBase?: string;
-  project: SummaryProject;
-  onProjectChange: (project: SummaryProject) => void;
+  filters: SummaryFilters;
 }
 
-export default function Dashboard({ records, onNavigateTab, apiBase = '', project, onProjectChange }: DashboardProps) {
-  const { summary, loading, recent } = useAssaySummary(apiBase, project);
+export default function Dashboard({ records, onNavigateTab, apiBase = '', filters }: DashboardProps) {
+  const { summary, campaigns, loading, recent } = useAssaySummary(apiBase, filters.project, filters.campaign);
   const totalAssays = summary?.total_ensayos;
   const recentRecords = recent.length > 0 ? recent : records.slice(0, 5);
 
@@ -25,7 +24,7 @@ export default function Dashboard({ records, onNavigateTab, apiBase = '', projec
           </span>
           <h2 className="text-xl font-black tracking-wide text-slate-100">Ensayos Especiales</h2>
         </div>
-        <SummaryProjectSelect project={project} onChange={onProjectChange} />
+        <SummaryFilterControls {...filters} campaigns={campaigns} />
       </div>
 
       <button

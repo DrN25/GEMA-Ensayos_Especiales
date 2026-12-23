@@ -1,8 +1,8 @@
-import { Activity, ChevronRight, Compass, FlaskConical, Scale, Scissors, TrendingUp } from 'lucide-react';
-import { authFilledInputClass } from '../auth/AuthFields';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Activity, Check, ChevronDown, ChevronRight, Compass, FlaskConical, Scale, Scissors, TrendingUp } from 'lucide-react';
 import { assayTypes } from '../config/registrationFormats';
 import { summaryAssayPalette } from '../config/summaryAssayPalette';
-import { summaryProjects, type SummaryProject } from '../features/assaySummary/useAssaySummary';
+import { summaryProjects, type SummaryFilters } from '../features/assaySummary/useAssaySummary';
 import type { AssayCount } from './DashboardDistributions';
 
 const assayCards = [
@@ -32,18 +32,137 @@ const assayCards = [
   },
 ] as const;
 
-export function SummaryProjectSelect({ project, onChange }: {
-  project: SummaryProject;
-  onChange: (project: SummaryProject) => void;
+function SummaryFilterSelect<Value extends string>({ label, accessibleLabel, value, options, onChange }: {
+  label: string;
+  accessibleLabel?: string;
+  value: Value;
+  options: readonly { value: Value; label: string }[];
+  onChange: (value: Value) => void;
 }) {
+  const listId = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState<Value>(value);
+  const selected = options.find(option => option.value === value);
+  const activeIndex = Math.max(0, options.findIndex(option => option.value === highlighted));
+  const activeId = open ? listId + '-' + activeIndex : undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [open]);
+
+  useEffect(() => {
+    const menu = list.current;
+    const option = menu?.children[activeIndex];
+    if (!open || !menu || !(option instanceof HTMLElement)) return;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+  }, [open, activeIndex]);
+
+  function openList() {
+    setHighlighted(value);
+    setOpen(true);
+  }
+
+  function select(next: Value) {
+    setOpen(false);
+    onChange(next);
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
+    switch (event.key) {
+      case 'Escape':
+        if (open) {
+          event.preventDefault();
+          setOpen(false);
+        }
+        break;
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        if (!open) {
+          openList();
+          break;
+        }
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setHighlighted(options[Math.max(0, Math.min(options.length - 1, activeIndex + step))].value);
+        break;
+      }
+      case 'Home':
+      case 'End':
+        if (open) {
+          event.preventDefault();
+          setHighlighted(options[event.key === 'Home' ? 0 : options.length - 1].value);
+        }
+        break;
+      case 'Enter':
+      case ' ':
+        if (open) {
+          event.preventDefault();
+          select(options[activeIndex].value);
+        }
+        break;
+    }
+  }
+
   return (
-    <label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-300">
-      <span>Proyecto</span>
-      <select className={authFilledInputClass + ' min-w-32 font-semibold'} value={project}
-        onChange={event => onChange(event.target.value as SummaryProject)}>
-        {summaryProjects.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </label>
+    <div ref={container} className="flex items-center gap-2 text-xs font-semibold"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}>
+      <span className="text-slate-300" aria-hidden="true">{label}</span>
+      <div className="relative">
+        <button type="button" role="combobox" aria-label={accessibleLabel ?? label}
+          aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={activeId}
+          aria-describedby={listId + '-value'}
+          onClick={() => open ? setOpen(false) : openList()} onKeyDown={handleKey}
+          title={selected?.label}
+          className="flex h-8 w-32 items-center justify-between gap-1.5 rounded-lg border border-navy-800 bg-navy-900 px-2.5 text-left text-slate-100 shadow-sm outline-none hover:border-sky-500/60 focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-sky-500/70 motion-safe:transition-colors">
+          <span id={listId + '-value'} className="truncate">{selected?.label}</span>
+          <ChevronDown size={13} aria-hidden="true"
+            className={'shrink-0 text-slate-400 motion-safe:transition-transform ' + (open ? 'rotate-180' : '')} />
+        </button>
+        {open && (
+          <ul ref={list} id={listId} role="listbox" aria-label={accessibleLabel ?? label}
+            className="summary-filter-menu absolute right-0 top-full z-30 mt-1.5 max-h-56 w-max min-w-full max-w-56 overflow-y-auto overscroll-contain rounded-xl border border-navy-800 bg-navy-950 p-1 text-left shadow-xl">
+            {options.map((option, index) => (
+              <li key={option.value} id={listId + '-' + index} role="option" aria-selected={option.value === value}
+                className={'flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-slate-100 motion-safe:transition-colors ' +
+                  (index === activeIndex ? 'bg-sky-500/15 ' : '') +
+                  (option.value === value ? 'font-bold text-sky-700 dark:text-sky-300' : '')}
+                onMouseEnter={() => setHighlighted(option.value)}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => select(option.value)}>
+                <span className="min-w-0 break-words">{option.label}</span>
+                {option.value === value && <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SummaryFilterControls({ project, campaign, onProjectChange, onCampaignChange, campaigns }:
+SummaryFilters & { campaigns: string[] }) {
+  const years = campaigns.includes(campaign) || !campaign ? campaigns : [...campaigns, campaign];
+  const yearOptions = [{ value: '', label: 'Todos' },
+    ...[...years].sort((a, b) => b.localeCompare(a, 'es', { numeric: true })).map(value => ({ value, label: value }))];
+  return (
+    <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-4 gap-y-2">
+      <SummaryFilterSelect label="Proyecto" value={project} options={summaryProjects} onChange={onProjectChange} />
+      <SummaryFilterSelect label="Año" accessibleLabel="Año de campaña de perforación"
+        value={campaign} options={yearOptions} onChange={onCampaignChange} />
+    </div>
   );
 }
 

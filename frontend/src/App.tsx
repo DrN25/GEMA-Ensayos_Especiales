@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { API_BASE, responseError, useAuth } from './auth/AuthContext';
 import UsersPage from './auth/UsersPage';
 import Sidebar from './components/Sidebar';
@@ -6,7 +6,7 @@ import TopBar from './components/TopBar';
 import Dashboard from './components/Dashboard';
 import DistribucionModulos from './components/DistribucionModulos';
 import type { SummaryProject } from './features/assaySummary/useAssaySummary';
-import GeotechPage from './components/GeotechPage';
+import GeotechPage, { type GridFilters } from './components/GeotechPage';
 import RegistroEnsayosPage from './components/RegistroEnsayosPage';
 import ProyectosPage from './components/ProyectosPage';
 import Reportes from './components/Reportes';
@@ -42,12 +42,19 @@ interface Proyecto {
   sinonimos?: string;
 }
 
+const GRID_MODULES = ['registro_maestro', 'ucs', 'elasticas', 'traccion', 'corte', 'triaxial', 'propiedades'];
+
 export default function App() {
   const { user, testAccess, authFetch } = useAuth();
   const recordsCacheKey = 'sigeg_records_v2:' + (testAccess ? 'test-access' : user?.usuario_id);
   // --- 1. ESTADOS DE CONTROL PRINCIPALES ---
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [summaryProject, setSummaryProject] = useState<SummaryProject>('');
+  const [summaryCampaign, setSummaryCampaign] = useState('');
+  const summaryFilters = {
+    project: summaryProject, campaign: summaryCampaign,
+    onProjectChange: setSummaryProject, onCampaignChange: setSummaryCampaign,
+  };
   const [history, setHistory] = useState<string[]>(['dashboard']);
   const isV2 = getGridVersion() === 'v2';
   const gridDirtyCount = useGridStore(s => s.dirtyRowIds.size);
@@ -60,7 +67,10 @@ export default function App() {
   const [pageSize, setPageSize] = useState<number>(50);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalRecords, setTotalRecords] = useState<number>(0);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filtersByGrid, setFiltersByGrid] = useState<Record<string, GridFilters>>({});
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [totalBoreholes, setTotalBoreholes] = useState<number>();
+  const gridRequest = useRef<AbortController | null>(null);
   const [isFetchingEnsayos, setIsFetchingEnsayos] = useState<boolean>(false);
   const [hasUnsavedImport, setHasUnsavedImport] = useState<boolean>(false);
   const [pendingDeleteIdds, setPendingDeleteIdds] = useState<number[]>([]);
@@ -165,28 +175,30 @@ export default function App() {
     }
   };
 
-  const loadEnsayos = async (p = 1, ps = pageSize, q = searchQuery, tab = currentTab) => {
+  const loadEnsayos = async (p = 1, ps = pageSize, tab = currentTab, filters = filtersByGrid[tab]) => {
+    gridRequest.current?.abort();
+    const request = new AbortController();
+    gridRequest.current = request;
     setIsFetchingEnsayos(true);
     try {
       const params = new URLSearchParams({
         page: String(p),
         page_size: String(ps),
       });
-      if (q && q.trim()) params.append('q', q.trim());
-      const testModules = ['ucs', 'elasticas', 'traccion', 'corte', 'triaxial', 'propiedades'];
-      if (testModules.includes(tab)) {
-        params.append('tipo_ensayo', tab);
+      if (GRID_MODULES.includes(tab)) params.set('modulo', tab);
+      for (const [key, value] of Object.entries(filters ?? {})) {
+        if (value.trim()) params.set(key, value.trim());
       }
-      const res = await authFetch(`${API_BASE}/api/ensayos?${params.toString()}`);
+      const res = await authFetch(`${API_BASE}/api/ensayos?${params.toString()}`, { signal: request.signal });
       if (res.ok) {
         const data = await res.json();
+        if (isV2) await deltaManager.initFromStorage();
+        if (request.signal.aborted) return;
         const loadedItems = data.items || [];
         setRecords(loadedItems);
         setLastSavedRecords(JSON.parse(JSON.stringify(loadedItems)));
 
         if (isV2) {
-          // Asegurar lectura de delta en IndexedDB
-          await deltaManager.initFromStorage();
           const mergeResult = deltaManager.mergeServerRecordsWithDelta(loadedItems);
           useGridStore.getState().setInitialRecords(mergeResult.merged, { originalRecords: loadedItems });
 
@@ -233,14 +245,21 @@ export default function App() {
 
         setTotalPages(data.total_pages || 1);
         setTotalRecords(data.total_filtered || 0);
+        setTotalBoreholes(data.kpis?.total_sondajes ?? undefined);
         setPage(data.page || 1);
         setHasUnsavedImport(false);
         setPendingDeleteIdds([]);
+        return true;
+      } else if (!request.signal.aborted) {
+        throw await responseError(res, 'No se pudieron cargar los registros.');
       }
     } catch (e) {
-      console.warn("Fallo al cargar ensayos paginados", e);
+      if (!request.signal.aborted) {
+        console.warn("Fallo al cargar ensayos paginados", e);
+        triggerNotification('Error de consulta', 'No se pudieron cargar los registros solicitados.', 'error');
+      }
     } finally {
-      setIsFetchingEnsayos(false);
+      if (gridRequest.current === request) setIsFetchingEnsayos(false);
     }
   };
 
@@ -256,7 +275,7 @@ export default function App() {
         setDbInfo(dbStatus);
 
         // Cargar registros paginados
-        loadEnsayos(1, 50, '', 'dashboard');
+        if (!gridRequest.current) loadEnsayos(1, 50, 'dashboard');
 
         // Cargar proyectos
         authFetch(`${API_BASE}/api/proyectos`)
@@ -336,10 +355,9 @@ export default function App() {
     }
     setHistory(prev => [...prev, tabName]);
     setCurrentTab(tabName);
-    const testModules = ['registro_maestro', 'ucs', 'elasticas', 'traccion', 'corte', 'triaxial', 'propiedades'];
-    if (testModules.includes(tabName)) {
+    if (GRID_MODULES.includes(tabName)) {
       setPage(1);
-      loadEnsayos(1, pageSize, searchQuery, tabName);
+      if (!hasUnsavedImport) loadEnsayos(1, pageSize, tabName);
     }
   };
 
@@ -350,6 +368,9 @@ export default function App() {
       const prev = copy[copy.length - 1];
       setHistory(copy);
       setCurrentTab(prev);
+      if (GRID_MODULES.includes(prev) && !hasUnsavedImport) {
+        loadEnsayos(1, pageSize, prev);
+      }
     }
   };
 
@@ -450,6 +471,8 @@ export default function App() {
       setLastSavedRecords([]);
       setPendingDeleteIdds([]);
       setTotalRecords(0);
+      setTotalBoreholes(0);
+      setCatalogRevision(value => value + 1);
       setTotalPages(1);
       setPage(1);
       setSaveStatus('synced');
@@ -694,7 +717,8 @@ export default function App() {
         triggerNotification("Guardado Exitoso", `Se sincronizaron ${records.length} registros con éxito en SQL Server.`, "success");
       }
 
-      await loadEnsayos(1, pageSize, searchQuery, currentTab);
+      await loadEnsayos(1, pageSize, currentTab);
+      setCatalogRevision(value => value + 1);
     } catch (error) {
       if (isV2) {
         const allRecords = useGridStore.getState().getAllRecords();
@@ -796,6 +820,7 @@ export default function App() {
           throw await responseError(res, 'No se pudo guardar el lote.');
         }
       }
+      setCatalogRevision(value => value + 1);
     } catch (error) {
       setSaveStatus('error');
       triggerNotification("Guardado Fallido", error instanceof Error ? error.message : 'Sincronización fallida con SQL Server.', "warning");
@@ -925,8 +950,7 @@ export default function App() {
               records={records}
               onNavigateTab={navigateToTab}
               apiBase={API_BASE}
-              project={summaryProject}
-              onProjectChange={setSummaryProject}
+              filters={summaryFilters}
             />
           )}
 
@@ -942,13 +966,13 @@ export default function App() {
             <DistribucionModulos
               onNavigateTab={navigateToTab}
               apiBase={API_BASE}
-              project={summaryProject}
-              onProjectChange={setSummaryProject}
+              filters={summaryFilters}
             />
           )}
 
-          {['registro_maestro', 'ucs', 'elasticas', 'traccion', 'corte', 'triaxial', 'propiedades'].includes(currentTab) && (
+          {GRID_MODULES.includes(currentTab) && (
             <GeotechPage
+              key={currentTab}
               moduleName={currentTab}
               records={records}
               setRecords={setRecords}
@@ -962,26 +986,31 @@ export default function App() {
               pageSize={pageSize}
               totalPages={totalPages}
               totalRecords={totalRecords}
+              totalBoreholes={hasUnsavedImport ? undefined : totalBoreholes}
+              filters={filtersByGrid[currentTab]}
+              catalogRevision={catalogRevision}
+              filtersDisabled={hasUnsavedImport || !isConnected || (!isV2 && saveStatus !== 'synced')}
+              localRecords={hasUnsavedImport || !isConnected}
               isLoading={isFetchingEnsayos}
               onDeleteRow={handleDeleteRow}
               onClearDatabase={testAccess ? undefined : handleClearDatabase}
               onPageChange={(newPage) => {
                 setPage(newPage);
                 if (!hasUnsavedImport) {
-                  loadEnsayos(newPage, pageSize, searchQuery, currentTab);
+                  loadEnsayos(newPage, pageSize, currentTab);
                 }
               }}
               onPageSizeChange={(newSize) => {
                 setPageSize(newSize);
                 setPage(1);
                 if (!hasUnsavedImport) {
-                  loadEnsayos(1, newSize, searchQuery, currentTab);
+                  loadEnsayos(1, newSize, currentTab);
                 }
               }}
-              onSearchServer={(q) => {
-                setSearchQuery(q);
-                setPage(1);
-                if (!hasUnsavedImport) loadEnsayos(1, pageSize, q, currentTab);
+              onFilterChange={async (nextFilters) => {
+                if (await loadEnsayos(1, pageSize, currentTab, nextFilters)) {
+                  setFiltersByGrid(prev => ({ ...prev, [currentTab]: nextFilters }));
+                }
               }}
             />
           )}

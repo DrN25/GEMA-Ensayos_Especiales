@@ -137,6 +137,45 @@ def test_published_total_matches_summary_with_triaxial_groups_and_blank_codes(se
         assert store.status(db)["resultado"]["requiere_actualizacion"]
 
 
+def test_fegt21_006_triaxial_exception_keeps_two_assays_of_three_rows(sessions):
+    hole = "FEGT21-006"
+    suffixes = ("M3A", "M3A", "M3A1", "M3B", "M3B1", "M3B1")
+    entries = [
+        row(
+            index, "Compresión triaxial", f"{hole}-TX-{suffix}",
+            sondaje=hole, campana="2025", proyecto="ferro",
+            triaxial_carga_confinamiento=index, triaxial_esfuerzo_maximo=50 + index * 5,
+        )
+        for index, suffix in enumerate(suffixes, 1)
+    ]
+    _, controls, findings = evaluate(entries)
+    groups = {
+        item["codigo"]: [ref["codigo"] for ref in item["evidencia"]["corridas"]]
+        for item in findings if item["control"] == "TX-07"
+    }
+    assert groups == {
+        f"{hole}-TX-M3A": [f"{hole}-TX-{suffix}" for suffix in suffixes[:3]],
+        f"{hole}-TX-M3B": [f"{hole}-TX-{suffix}" for suffix in suffixes[3:]],
+    }
+    assert controls["TX-08"]["hallazgos"] == 0
+    with sessions.begin() as db:
+        db.add_all(RegistroMaestro(**entry) for entry in entries)
+        run_id = store.start(db)
+    store.process(run_id, sessions)
+    with sessions() as db:
+        result = store.status(db)["resultado"]
+        summary = get_ensayos_summary(db)
+        assert result["ensayos_totales"] == summary["total_ensayos"] == 2
+        assert result["corridas_evaluadas"] == 6
+        assert summary["por_tipo"] == [{"etiqueta": "TX", "ensayos": 2}]
+        assert summary["por_campana"][0]["ensayos"] == summary["por_laboratorio"][0]["ensayos"] == 2
+        assert get_ensayos_summary(db, proyecto="ferro")["total_ensayos"] == 2
+
+        db.get(store.AuditRun, run_id).version = "2026-12-v2"
+        db.commit()
+        assert store.status(db)["resultado"]["requiere_actualizacion"]
+
+
 def test_empty_register_publishes_zero_assays_and_rows(sessions):
     with sessions() as db:
         run_id = store.start(db)

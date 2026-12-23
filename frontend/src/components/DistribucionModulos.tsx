@@ -1,21 +1,19 @@
 import { ListFilter } from 'lucide-react';
-import { AssayTypeCards, SummaryProjectSelect } from './AssaySummaryControls';
-import { useAssaySummary, type SummaryProject } from '../features/assaySummary/useAssaySummary';
+import { AssayTypeCards, SummaryFilterControls } from './AssaySummaryControls';
+import { useAssaySummary, type SummaryFilters } from '../features/assaySummary/useAssaySummary';
 
 interface DistribucionModulosProps {
   onNavigateTab: (tabName: string) => void;
   apiBase?: string;
-  project: SummaryProject;
-  onProjectChange: (project: SummaryProject) => void;
+  filters: SummaryFilters;
 }
 
 export default function DistribucionModulos({
   onNavigateTab,
   apiBase = '',
-  project,
-  onProjectChange,
+  filters,
 }: DistribucionModulosProps) {
-  const { summary, loading } = useAssaySummary(apiBase, project);
+  const { summary, campaigns, loading } = useAssaySummary(apiBase, filters.project, filters.campaign);
 
   return (
     <div className="view-dashboard animate-fade-in space-y-5 text-left">
@@ -33,7 +31,7 @@ export default function DistribucionModulos({
             </p>
           </div>
         </div>
-        <SummaryProjectSelect project={project} onChange={onProjectChange} />
+        <SummaryFilterControls {...filters} campaigns={campaigns} />
       </header>
 
       <AssayTypeCards

@@ -173,3 +173,40 @@ def test_clear_all_api(client):
     res = client.get("/api/ensayos?page=1&page_size=10")
     assert res.status_code == 200
     assert res.json()["total_filtered"] == 0
+def test_grid_filters_use_the_full_module_before_pagination(client, db_session):
+    db_session.add_all([
+        RegistroMaestro(idd=4501, sondaje="BH-01", codigo_muestra="BH-01-UCS-M01",
+                        laboratorio="Geomec", campana="2025", proyecto="FERRO", sectores="N", tipo_ensayo="UCS",
+                        ucs_resistencia=35),
+        RegistroMaestro(idd=4502, sondaje="BH-02", codigo_muestra="BH-02-TX-M02A",
+                        laboratorio=" UNI ", campana=" 2026 ", proyecto=" CHALCO ", sectores="S",
+                        tipo_ensayo="Compresión triaxial", triaxial_resistencia_mpa=50),
+        RegistroMaestro(idd=4503, sondaje="BH-02", codigo_muestra="BH-02-TX-M03A",
+                        laboratorio="uni", campana="2026", proyecto="chalco", sectores="s",
+                        tipo_ensayo="TX", triaxial_resistencia_mpa=51),
+        RegistroMaestro(idd=4504, sondaje="BH-03", codigo_muestra="BH-03-TX-M01",
+                        laboratorio="Sin medición", campana="2026", proyecto="chalco", sectores="s",
+                        tipo_ensayo="Compresión triaxial"),
+    ])
+    db_session.flush()
+
+    catalogs = client.get("/api/ensayos/filtros").json()
+    assert {name.lower() for name in catalogs["laboratorio"]} == {"geomec", "uni", "sin medición"}
+    assert set(catalogs["campana"]) == {"2025", "2026"}
+    assert set(catalogs["clave_tipo"]) == {"UCS", "TX"}
+    scoped = client.get("/api/ensayos/filtros", params={"modulo": "triaxial"}).json()
+    assert [name.lower() for name in scoped["laboratorio"]] == ["uni"]
+    assert "clave_tipo" not in scoped
+
+    filters = {"modulo": "registro_maestro", "sondaje": "bh-02", "muestra": "tx-m0",
+               "laboratorio": "UNI", "campana": "2026", "proyecto": "CHALCO", "sector": "S",
+               "clave_tipo": "TX", "page_size": 1}
+    for page, expected in ((1, 4502), (2, 4503)):
+        response = client.get("/api/ensayos", params={**filters, "page": page})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total_filtered"] == data["total_pages"] == 2
+        assert data["kpis"]["total_sondajes"] == 1
+        assert [row["idd"] for row in data["items"]] == [expected]
+    response = client.get("/api/ensayos", params={"modulo": "triaxial", "campana": "2026", "page_size": 1})
+    assert response.json()["total_filtered"] == 2
